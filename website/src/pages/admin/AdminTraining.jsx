@@ -11,6 +11,7 @@ import AdminLayout, {
   EmptyState,
   StatusBadge,
   TableSkeletonRows,
+  ValueHelp,
   drillCategories,
   drillDifficulties,
   formatDate,
@@ -372,10 +373,10 @@ const AdminTraining = ({ currentPath = '#coach/training' }) => {
             <table className="admin-native-table">
               <thead>
                 <tr>
-                  <th>Drill</th>
-                  <th>Category</th>
-                  <th>Difficulty</th>
-                  <th>Duration</th>
+                  <th>Drill <ValueHelp label="Drill">Name saved for this drill.</ValueHelp></th>
+                  <th>Category <ValueHelp label="Drill category">Skill category saved for the drill.</ValueHelp></th>
+                  <th>Difficulty <ValueHelp label="Drill difficulty">Difficulty level saved for the drill.</ValueHelp></th>
+                  <th>Duration <ValueHelp label="Drill duration">The duration in minutes saved for the drill.</ValueHelp></th>
                   <th>Tutorial</th>
                   <th>Actions</th>
                 </tr>
@@ -457,15 +458,15 @@ const AdminTraining = ({ currentPath = '#coach/training' }) => {
           <div className="admin-assignment-panel">
             <div className="admin-assignment-summary" aria-label="Training assignment summary">
               <span>
-                <small>Total</small>
+                <small>Total <ValueHelp label="Total assignments">Number of loaded training assignments in the current view.</ValueHelp></small>
                 <strong>{assignmentSummary.total}</strong>
               </span>
               <span>
-                <small>Pending</small>
+                <small>Pending <ValueHelp label="Pending assignments">Number of loaded assignments whose status is pending; an empty status is treated as pending.</ValueHelp></small>
                 <strong>{assignmentSummary.pending}</strong>
               </span>
               <span>
-                <small>Completed</small>
+                <small>Completed <ValueHelp label="Completed assignments">Number of loaded assignments whose status is completed.</ValueHelp></small>
                 <strong>{assignmentSummary.completed}</strong>
               </span>
             </div>
@@ -474,10 +475,10 @@ const AdminTraining = ({ currentPath = '#coach/training' }) => {
             <table className="admin-native-table">
               <thead>
                 <tr>
-                  <th>Player</th>
-                  <th>Training Plan</th>
-                  <th>Due Date</th>
-                  <th>Status</th>
+                  <th>Player <ValueHelp label="Assigned player">Player linked to the assignment.</ValueHelp></th>
+                  <th>Training Plan <ValueHelp label="Training plan">The linked drill name, or the assignment's focus area.</ValueHelp></th>
+                  <th>Due Date <ValueHelp label="Due date">The date saved as the assignment's due date.</ValueHelp></th>
+                  <th>Status <ValueHelp label="Assignment status">The status saved for the assignment.</ValueHelp></th>
                   <th>Actions</th>
                 </tr>
               </thead>

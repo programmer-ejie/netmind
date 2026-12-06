@@ -374,9 +374,9 @@ const AdminProfile = ({ currentPath = '#coach/profile' }) => {
         </AdminCard>
 
         <div className="admin-stat-grid compact">
-          <StatCard icon={ShieldCheck} label="Teams" value={scopedTeams.length} tone="primary" />
-          <StatCard icon={Users} label="Players" value={scopedPlayers.length} tone="secondary" />
-          <StatCard icon={Activity} label="Completed" value={completedAssignments} tone="success" />
+          <StatCard icon={ShieldCheck} label="Teams" value={scopedTeams.length} tone="primary" explanation="Count of teams in this profile's scope." />
+          <StatCard icon={Users} label="Players" value={scopedPlayers.length} tone="secondary" explanation="Count of players in this profile's scoped roster." />
+          <StatCard icon={Activity} label="Completed" value={completedAssignments} tone="success" explanation="Count of training assignments marked completed in this profile's scope." />
         </div>
       </div>
 

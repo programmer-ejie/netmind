@@ -4,6 +4,7 @@ import AdminLayout, {
   AdminButton,
   AdminCard,
   EmptyState,
+  ValueHelp,
   formatDate,
   getName,
   initials,
@@ -592,7 +593,7 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
               {matchStatInputs.map((item) => (
                 <div className="admin-stat-input-row" key={item.id}>
                   <div>
-                    <strong>{item.label}</strong>
+                    <strong>{item.label} <ValueHelp label={`${item.label} count`}>{item.description}. Count is the sum of matching saved action values for this player and set; a missing value counts as one. The plus and minus buttons add or remove an input.</ValueHelp></strong>
                     <p>{item.description}</p>
                   </div>
                   <AdminButton

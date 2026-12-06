@@ -11,6 +11,7 @@ import AdminLayout, {
   StatCardSkeleton,
   StatusBadge,
   TableSkeletonRows,
+  ValueHelp,
   formatDate,
   getName,
 } from './AdminLayout'
@@ -365,7 +366,7 @@ const AdminMatches = ({ currentPath = '#coach/matches' }) => {
         <AdminCard className="admin-match-stat practice">
           <span><ClipboardList size={19} /></span>
           <div>
-            <p>Practice Matches</p>
+            <p>Practice Matches <ValueHelp label="Practice matches">Count of loaded friendly matches. The set total is the sum of each match's configured best-of value, not necessarily sets actually played.</ValueHelp></p>
             <strong>{countLabel(practiceMatches.length, 'Match', 'Matches')}</strong>
             <small>{countLabel(totalSets(practiceMatches), 'set')} total</small>
           </div>
@@ -373,7 +374,7 @@ const AdminMatches = ({ currentPath = '#coach/matches' }) => {
         <AdminCard className="admin-match-stat actual">
           <span><Trophy size={19} /></span>
           <div>
-            <p>Actual Matches</p>
+            <p>Actual Matches <ValueHelp label="Actual matches">Count of loaded league, tournament, and playoff matches. The set total sums the configured best-of values, not necessarily sets played.</ValueHelp></p>
             <strong>{countLabel(actualMatches.length, 'Match', 'Matches')}</strong>
             <small>{countLabel(totalSets(actualMatches), 'set')} total</small>
           </div>
@@ -381,7 +382,7 @@ const AdminMatches = ({ currentPath = '#coach/matches' }) => {
         <AdminCard className="admin-match-stat scheduled">
           <span><CalendarCheck2 size={19} /></span>
           <div>
-            <p>Total Scheduled</p>
+            <p>Total Scheduled <ValueHelp label="Total scheduled">Count of loaded matches across all types. The set total is the sum of configured best-of values, with a default of one.</ValueHelp></p>
             <strong>{countLabel(matches.length, 'Match', 'Matches')}</strong>
             <small>{countLabel(totalSets(matches), 'set')} total</small>
           </div>
@@ -455,11 +456,11 @@ const AdminMatches = ({ currentPath = '#coach/matches' }) => {
             <table className="admin-native-table">
               <thead>
                 <tr>
-                  <th>Match</th>
-                  <th>Date</th>
-                  <th>Best Of</th>
-                  <th>Type</th>
-                  <th>Result</th>
+                  <th>Match <ValueHelp label="Match">The selected team and opponent stored for the match.</ValueHelp></th>
+                  <th>Date <ValueHelp label="Match date">The scheduled match date.</ValueHelp></th>
+                  <th>Best Of <ValueHelp label="Best of">The configured maximum number of sets for this match; it is not necessarily the number played.</ValueHelp></th>
+                  <th>Type <ValueHelp label="Match type">The saved match category, such as friendly, league, tournament, or playoff.</ValueHelp></th>
+                  <th>Result <ValueHelp label="Series result">Number of won sets for each side, derived from saved complete set scores. A dash means no winner has been recorded.</ValueHelp></th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -473,11 +474,11 @@ const AdminMatches = ({ currentPath = '#coach/matches' }) => {
             <table className="admin-native-table">
               <thead>
                 <tr>
-                  <th>Match</th>
-                  <th>Date</th>
-                  <th>Best Of</th>
-                  <th>Type</th>
-                  <th>Result</th>
+                  <th>Match <ValueHelp label="Match">The selected team and opponent stored for the match.</ValueHelp></th>
+                  <th>Date <ValueHelp label="Match date">The scheduled match date.</ValueHelp></th>
+                  <th>Best Of <ValueHelp label="Best of">The configured maximum number of sets for this match; it is not necessarily the number played.</ValueHelp></th>
+                  <th>Type <ValueHelp label="Match type">The saved match category, such as friendly, league, tournament, or playoff.</ValueHelp></th>
+                  <th>Result <ValueHelp label="Series result">Number of won sets for each side, derived from saved complete set scores. A dash means no winner has been recorded.</ValueHelp></th>
                   <th>Actions</th>
                 </tr>
               </thead>

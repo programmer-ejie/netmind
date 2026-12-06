@@ -9,6 +9,7 @@ import AdminLayout, {
   EmptyState,
   StatusBadge,
   TableSkeletonRows,
+  ValueHelp,
   formatDate,
   initials,
 } from './AdminLayout'
@@ -214,10 +215,10 @@ const AdminTrainers = ({ currentPath = '#coach/trainers' }) => {
           <table className="admin-native-table">
             <thead>
               <tr>
-                <th>Trainer</th>
-                <th>Teams</th>
-                <th>Status</th>
-                <th>Created</th>
+                <th>Trainer <ValueHelp label="Trainer">Name and email stored on the trainer account.</ValueHelp></th>
+                <th>Teams <ValueHelp label="Trainer teams">Team assignments linked to the trainer.</ValueHelp></th>
+                <th>Status <ValueHelp label="Trainer status">Whether the trainer account is active.</ValueHelp></th>
+                <th>Created <ValueHelp label="Trainer creation date">The account creation date stored for the trainer.</ValueHelp></th>
                 <th>Actions</th>
               </tr>
             </thead>

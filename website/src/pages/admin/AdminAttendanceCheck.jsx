@@ -6,8 +6,10 @@ import AdminLayout, {
   AdminField,
   AdminInput,
   EmptyState,
+  GraphHoverHelp,
   ListSkeleton,
   StatusBadge,
+  ValueHelp,
   formatDate,
 } from './AdminLayout'
 import { apiRequest, readSavedUser } from '../../lib/api'
@@ -139,32 +141,33 @@ const AdminAttendanceCheck = ({ scheduleId, currentPath = `#trainer/attendance/$
 
         <div className="admin-attendance-overview">
           <div className="admin-attendance-visual-card">
-            <div
+            <GraphHoverHelp
               className="admin-attendance-ring"
               style={{ background: `conic-gradient(var(--admin-primary) ${checkedPercent}%, var(--admin-soft) 0)` }}
-              aria-label={`${checkedPercent}% checked in`}
+              label={`${checkedPercent}% checked in`}
+              description={totalPlayers ? `${checkedCount} checked in ÷ ${totalPlayers} players × 100 = ${checkedPercent}%, rounded to a whole percent.` : 'There are no players in this session, so the display defaults to 0%.'}
             >
               <span>{checkedPercent}%</span>
-            </div>
+            </GraphHoverHelp>
             <div>
-              <h3>Checked In</h3>
+              <h3>Checked In <ValueHelp label="Check-in percentage">{checkedCount} checked-in players ÷ {totalPlayers} total players × 100 = {checkedPercent}% after rounding. With no players the display is 0%.</ValueHelp></h3>
               <p className="admin-muted">{checkedCount} of {totalPlayers} players have checked in.</p>
             </div>
 
             <div className="admin-attendance-kpis">
               <div>
                 <span className="admin-metric-icon primary"><Users size={18} /></span>
-                <small>Total Players</small>
+                <small>Total Players <ValueHelp label="Total players">Number of players returned for this attendance session.</ValueHelp></small>
                 <strong>{totalPlayers}</strong>
               </div>
               <div>
                 <span className="admin-metric-icon success"><CheckCircle2 size={18} /></span>
-                <small>Checked In</small>
+                <small>Checked In <ValueHelp label="Checked-in players">Count of session players whose attendance is marked checked in.</ValueHelp></small>
                 <strong>{checkedCount}</strong>
               </div>
               <div>
                 <span className="admin-metric-icon error"><UserX size={18} /></span>
-                <small>Not Checked In</small>
+                <small>Not Checked In <ValueHelp label="Not checked in">Total players − checked-in players, with a minimum of zero: {totalPlayers} − {checkedCount} = {notCheckedCount}.</ValueHelp></small>
                 <strong>{notCheckedCount}</strong>
               </div>
             </div>

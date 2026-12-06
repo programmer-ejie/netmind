@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   BarChart3,
   Bell,
@@ -7,6 +8,7 @@ import {
   ClipboardCheck,
   Dumbbell,
   Home,
+  Info,
   LogOut,
   Menu,
   Moon,
@@ -105,6 +107,7 @@ const sidebarGroups = [
       { href: '#coach/matches', icon: Swords, label: 'Matches' },
       { href: '#coach/training', icon: Dumbbell, label: 'Training' },
       { href: '#coach/analytics', icon: BarChart3, label: 'Analytics' },
+      { href: '#coach/performance-records', icon: ClipboardCheck, label: 'Performance Records' },
       { href: '#coach/comparison', icon: ChartNoAxesCombined, label: 'Comparison' },
       { href: '#coach/notifications', icon: Bell, label: 'Notifications' },
     ],
@@ -137,6 +140,7 @@ const trainerSidebarGroups = [
     label: 'Performance',
     items: [
       { href: '#trainer/analytics', icon: BarChart3, label: 'Analytics' },
+      { href: '#trainer/performance-records', icon: ClipboardCheck, label: 'Performance Records' },
       { href: '#trainer/notifications', icon: Bell, label: 'Notifications' },
     ],
   },
@@ -239,12 +243,77 @@ export const AdminModal = ({ open, title, subtitle, children, onClose, className
   )
 }
 
-export const StatCard = ({ icon: Icon, label, value, tone = 'primary' }) => (
+export const ValueHelp = ({ label, children }) => {
+  const id = useId()
+  const trigger = useRef(null)
+  const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState({ top: 0, left: 0 })
+  const show = () => {
+    const rect = trigger.current?.getBoundingClientRect()
+    if (!rect) return
+    setPosition({ top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 150)), left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) })
+    setOpen(true)
+  }
+  useEffect(() => {
+    if (!open) return undefined
+    const close = () => setOpen(false)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+  }, [open])
+  return <>
+    <button ref={trigger} type="button" className="admin-value-help" aria-label={`About ${label}`} aria-describedby={open ? id : undefined} onMouseEnter={show} onMouseLeave={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)} onClick={(event) => { event.stopPropagation(); show() }} onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); event.stopPropagation() }}><Info size={15} /></button>
+    {open && createPortal(<div id={id} role="tooltip" className="admin-value-tooltip" style={position}><strong>{label}</strong><div>{children}</div></div>, document.body)}
+  </>
+}
+
+// SVG points need their own trigger so the mark itself can be hovered or focused.
+export const GraphValueHelp = ({ label, description, children }) => {
+  const id = useId()
+  const [position, setPosition] = useState(null)
+  const show = (event) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setPosition({ top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 150)), left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) })
+  }
+  useEffect(() => {
+    if (!position) return undefined
+    const close = () => setPosition(null)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+  }, [position])
+  return <>
+    <g className="admin-graph-value" tabIndex="0" role="button" aria-label={label} aria-describedby={position ? id : undefined} onMouseEnter={show} onMouseLeave={() => setPosition(null)} onFocus={show} onBlur={() => setPosition(null)} onClick={show} onKeyDown={(event) => { if (event.key === 'Escape') setPosition(null); if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); show(event) } }}>{children}</g>
+    {position && createPortal(<div id={id} role="tooltip" className="admin-value-tooltip" style={position}><strong>{label}</strong><div>{description}</div></div>, document.body)}
+  </>
+}
+
+export const GraphHoverHelp = ({ label, description, children, className = '', style }) => {
+  const id = useId()
+  const [position, setPosition] = useState(null)
+  const show = (event) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    setPosition({ top: Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 150)), left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) })
+  }
+  useEffect(() => {
+    if (!position) return undefined
+    const close = () => setPosition(null)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+  }, [position])
+  return <>
+    <span className={`admin-graph-hover ${className}`} style={style} tabIndex="0" role="button" aria-label={label} aria-describedby={position ? id : undefined} onMouseEnter={show} onMouseLeave={() => setPosition(null)} onFocus={show} onBlur={() => setPosition(null)} onClick={show} onKeyDown={(event) => { if (event.key === 'Escape') setPosition(null); if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); show(event) } }}>{children}</span>
+    {position && createPortal(<div id={id} role="tooltip" className="admin-value-tooltip" style={position}><strong>{label}</strong><div>{description}</div></div>, document.body)}
+  </>
+}
+
+export const StatCard = ({ icon: Icon, label, value, tone = 'primary', explanation }) => (
   <AdminCard className="admin-stat-card">
     <div className={`admin-metric-icon ${tone}`}>
       <Icon size={22} />
     </div>
-    <span>{label}</span>
+    <span>{label}{explanation && <ValueHelp label={label}>{explanation}</ValueHelp>}</span>
     <strong>{value}</strong>
   </AdminCard>
 )

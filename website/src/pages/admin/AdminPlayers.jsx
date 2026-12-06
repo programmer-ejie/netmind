@@ -8,8 +8,10 @@ import AdminLayout, {
   AdminModal,
   AdminSelect,
   EmptyState,
+  GraphValueHelp,
   StatusBadge,
   TableSkeletonRows,
+  ValueHelp,
   formatDate,
   getName,
   initials,
@@ -41,14 +43,17 @@ const toNumber = (value) => {
 const extractMeasurementEntries = (logs = []) => (
   logs
     .map((log) => {
+      if (!/^(Performance record|Trainer attendance input|Sample data \(synthetic; not measured\))\n/i.test(String(log.notes || ''))) return null
       const metric = getLogMetric(log)
-      const value = toNumber(log.value)
+      const value = log.value == null ? null : toNumber(log.value)
       if (value === null || !metric) return null
 
-      const type = metric === 'highest_jump' || metric === 'total_jumps'
+      const type = metric === 'highest_jump'
         ? 'jump'
-        : metric === 'strongest_spike' || metric === 'total_spikes'
+        : metric === 'strongest_spike'
           ? 'spike'
+          : metric === 'speed'
+            ? 'speed'
           : metric === 'avg_heart_rate'
             ? 'heart'
             : ''
@@ -61,6 +66,7 @@ const extractMeasurementEntries = (logs = []) => (
         metric,
         type,
         value,
+        sample: String(log.notes || '').includes('Sample data (synthetic'),
       }
     })
     .filter(Boolean)
@@ -280,7 +286,7 @@ const MeasurementTrendChart = ({ entries = [] }) => {
   const height = 180
   const padding = 28
   const chartEntries = entries.slice(-30)
-  const series = ['jump', 'spike', 'heart'].map((type) => {
+  const series = ['jump', 'spike', 'speed', 'heart'].map((type) => {
     const values = chartEntries.filter((entry) => entry.type === type).slice(-8)
     const rawValues = values.map((entry) => entry.value)
     const minValue = Math.min(...rawValues)
@@ -293,16 +299,18 @@ const MeasurementTrendChart = ({ entries = [] }) => {
       maxValue: Number.isFinite(maxValue) ? maxValue : 1,
     }
   }).filter((item) => item.values.length)
-  const maxPointCount = Math.max(...series.map((item) => item.values.length), 0)
-  const xFor = (index, count) => count <= 1
+  const dates = series.flatMap((item) => item.values.map((entry) => Date.parse(`${entry.date}T00:00:00Z`))).filter(Number.isFinite)
+  const minDate = Math.min(...dates)
+  const maxDate = Math.max(...dates)
+  const xFor = (entry) => minDate === maxDate || !Number.isFinite(Date.parse(`${entry.date}T00:00:00Z`))
     ? width / 2
-    : padding + (index / (count - 1)) * (width - padding * 2)
+    : padding + ((Date.parse(`${entry.date}T00:00:00Z`) - minDate) / (maxDate - minDate)) * (width - padding * 2)
   const yFor = (value, minValue, maxValue) => {
     if (maxValue === minValue) return height / 2
     return height - padding - ((value - minValue) / Math.max(maxValue - minValue, 1)) * (height - padding * 2)
   }
-  const pointsFor = (item) => item.values.map((entry, index) => (
-    `${xFor(index, item.values.length)},${yFor(entry.value, item.minValue, item.maxValue)}`
+  const pointsFor = (item) => item.values.map((entry) => (
+    `${xFor(entry)},${yFor(entry.value, item.minValue, item.maxValue)}`
   )).join(' ')
 
   if (!series.length) {
@@ -314,7 +322,7 @@ const MeasurementTrendChart = ({ entries = [] }) => {
   }
 
   return (
-    <svg className="admin-analysis-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Player line measurement trend chart">
+    <svg className="admin-analysis-chart" viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Player line measurement trend chart">
       <line className="admin-analysis-chart-grid" x1={padding} x2={width - padding} y1={height - padding} y2={height - padding} />
       <line className="admin-analysis-chart-grid" x1={padding} x2={width - padding} y1={padding} y2={padding} />
       <line className="admin-analysis-chart-grid muted" x1={padding} x2={width - padding} y1={height / 2} y2={height / 2} />
@@ -322,26 +330,15 @@ const MeasurementTrendChart = ({ entries = [] }) => {
         <g className={`admin-analysis-series ${item.type}`} key={item.type}>
           {item.values.length > 1 ? <polyline points={pointsFor(item)} /> : null}
           {item.values.map((entry, index) => (
-            <circle
+            <GraphValueHelp
               key={`${item.type}-${entry.id || entry.date}-${index}`}
-              cx={xFor(index, item.values.length)}
-              cy={yFor(entry.value, item.minValue, item.maxValue)}
-              r="4">
-              <title>{`${item.type}: ${entry.value} (${entry.date})`}</title>
-            </circle>
+              label={`${item.type}: ${entry.value} ${item.type === 'jump' ? 'in' : item.type === 'heart' ? 'bpm' : 'km/h'}`}
+              description={`Recorded measurement on ${entry.date}. This point is a single input, not an average. Vertical position uses this metric's minimum (${item.minValue}) and a range of max(${item.maxValue} − ${item.minValue}, 1); equal values are centered. Dates determine horizontal position.${entry.sample ? ' This is synthetic sample data.' : ''}`}>
+              <circle className="admin-graph-hit" cx={xFor(entry)} cy={yFor(entry.value, item.minValue, item.maxValue)} r="12" /><circle cx={xFor(entry)} cy={yFor(entry.value, item.minValue, item.maxValue)} r="4" />
+            </GraphValueHelp>
           ))}
         </g>
       ))}
-      {Array.from({ length: maxPointCount }).map((_, index) => {
-        const label = series.find((item) => item.values[index])?.values[index]?.date
-        if (!label) return null
-
-        return (
-          <text className="admin-analysis-axis-label" key={`${label}-${index}`} x={xFor(index, maxPointCount)} y={height - 8}>
-            {String(label).slice(5)}
-          </text>
-        )
-      })}
     </svg>
   )
 }
@@ -355,7 +352,8 @@ const PlayerPerformanceAnalysis = ({ player, logs = [] }) => {
         <div>
           <span className="admin-kicker">Performance Analysis</span>
           <h4>Collecting baseline</h4>
-          <p>{Math.max(0, 5 - analysis.entries.length)} more measurement entries needed before suggestions appear.</p>
+          <p>{analysis.entries.length ? `${Math.max(0, 5 - analysis.entries.length)} more measurements needed before suggestions appear.` : 'The trainer needs to add measurements before trends appear.'}</p>
+          {analysis.entries.length > 0 && <><MeasurementTrendChart entries={analysis.entries} /><p>Each metric uses its own vertical scale. Hover over a point for its value and date; jump is measured in inches.</p></>}
         </div>
       </div>
     )
@@ -371,11 +369,13 @@ const PlayerPerformanceAnalysis = ({ player, logs = [] }) => {
         <div className="admin-analysis-legend">
           <span className="jump">Jump</span>
           <span className="spike">Spike</span>
+          <span className="speed">Speed</span>
           <span className="heart">Heart Rate</span>
         </div>
       </div>
 
       <MeasurementTrendChart entries={analysis.entries} />
+      <p className="admin-muted">Each metric uses its own vertical scale. Hover over a point for its value and date; jump is measured in inches.</p>
 
       <div className="admin-player-analysis-grid">
         <div className="admin-analysis-list needs">
@@ -510,33 +510,26 @@ const PlayerStatsSkeleton = () => (
   </div>
 )
 
-const buildActionRadar = (actions = [], logs = []) => {
-  const totals = new Map()
-
-  actions.forEach((action) => {
-    const label = action.action_type || 'other'
-    totals.set(label, (totals.get(label) || 0) + Number(action.total || 0))
+const buildSkillRatings = (logs = []) => {
+  const skills = [
+    { metric: 'spike_rating', label: 'Spike' },
+    { metric: 'receive_rating', label: 'Receiving' },
+    { metric: 'block_rating', label: 'Blocking' },
+    { metric: 'serve_rating', label: 'Serve' },
+  ]
+  return skills.map(({ metric, label }) => {
+    const values = logs.filter((log) => /^(Performance record|Trainer attendance input|Sample data \(synthetic; not measured\))\n/i.test(String(log.notes || '')) && getLogMetric(log) === metric && log.value != null && Number(log.value) >= 1 && Number(log.value) <= 5).map((log) => Number(log.value))
+    return { label, total: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null, count: values.length }
   })
-
-  if (!totals.size) {
-    logs.forEach((log) => {
-      const label = log.action_type || 'other'
-      totals.set(label, (totals.get(label) || 0) + 1)
-    })
-  }
-
-  const preferredOrder = ['spike', 'serve', 'receive', 'dig', 'set', 'block']
-  return preferredOrder
-    .filter((label) => totals.has(label))
-    .map((label) => ({ label, total: totals.get(label) || 0 }))
 }
 
-const PerformanceRadar = ({ actions = [], logs = [] }) => {
-  const data = buildActionRadar(actions, logs)
+const PerformanceRadar = ({ logs = [] }) => {
+  const data = buildSkillRatings(logs)
+  const complete = data.every((item) => item.total !== null)
   const size = 280
   const center = size / 2
   const radius = 96
-  const maxTotal = Math.max(...data.map((item) => item.total), 1)
+  const maxTotal = 5
   const rings = [0.25, 0.5, 0.75, 1]
   const angleFor = (index) => (-90 + (360 / Math.max(data.length, 1)) * index) * (Math.PI / 180)
   const pointFor = (index, scale = 1) => {
@@ -547,19 +540,20 @@ const PerformanceRadar = ({ actions = [], logs = [] }) => {
       y: center + Math.sin(angle) * distance,
     }
   }
-  const polygon = data.map((item, index) => {
+  const polygon = complete ? data.map((item, index) => {
     const point = pointFor(index, item.total / maxTotal)
     return `${point.x},${point.y}`
-  }).join(' ')
+  }).join(' ') : ''
 
   return (
     <div className="admin-performance-radar">
       <div>
         <span className="admin-kicker">Skill radar</span>
-        <strong>{logs.length} recorded actions</strong>
-        <small>{data.length ? 'Action volume by volleyball skill' : 'No logs yet'}</small>
+        <strong>Average skill ratings</strong>
+        <small>{complete ? 'Average trainer rating on a five-star scale' : 'Add ratings for all four skills to display the radar.'}</small>
+        {logs.some((log) => String(log.notes || '').includes('Sample data (synthetic')) && <small>Includes synthetic sample data.</small>}
       </div>
-      <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Performance action radar chart">
+      {complete && <svg viewBox={`0 0 ${size} ${size}`} role="group" aria-label="Average skill ratings out of five stars">
         {data.length > 2 && rings.map((ring) => (
           <polygon
             className="admin-performance-radar-ring"
@@ -585,18 +579,18 @@ const PerformanceRadar = ({ actions = [], logs = [] }) => {
         {data.map((item, index) => {
           const point = pointFor(index, item.total / maxTotal)
           return (
-            <g key={`${item.label}-point`}>
-              <circle cx={point.x} cy={point.y} r="5" />
-              <title>{`${item.label}: ${item.total}`}</title>
-            </g>
+            <GraphValueHelp key={`${item.label}-point`} label={`${item.label}: ${item.total.toFixed(2)} / 5`} description={`Sum of ${item.count} trainer-entered ${item.label.toLowerCase()} ratings ÷ ${item.count} = ${item.total.toFixed(2)}. The radar uses a fixed maximum of five stars.`}>
+              <circle className="admin-graph-hit" cx={point.x} cy={point.y} r="12" /><circle cx={point.x} cy={point.y} r="5" />
+            </GraphValueHelp>
           )
         })}
-      </svg>
+      </svg>}
       <div className="admin-performance-radar-legend">
         {data.map((item) => (
           <span key={item.label}>
-            <b>{item.total}</b>
-            {item.label}
+            <b>{item.total === null ? 'Not rated' : `${item.total.toFixed(1)} / 5`}</b>
+            {item.label}{item.count ? ` (${item.count})` : ''}
+            <ValueHelp label={`${item.label} average`}>{item.count ? `Sum of ${item.count} trainer-entered ratings ÷ ${item.count} = ${item.total.toFixed(2)} out of 5. The display is rounded to one decimal. The radar uses a fixed maximum of 5.` : 'No trainer-entered ratings are available for this skill. Unrated skills are not treated as zero.'}</ValueHelp>
           </span>
         ))}
       </div>
@@ -803,15 +797,15 @@ const AdminPlayers = ({ currentPath = '#coach/players' }) => {
             <div className="admin-player-summary-metrics" aria-label="Player stat overview">
               <span>
                 <strong>{stats.logs?.length || 0}</strong>
-                <small>Logs</small>
+                <small>Logs <ValueHelp label="Player performance logs">Number of performance log records returned for this player, including measurements and other log types.</ValueHelp></small>
               </span>
               <span>
                 <strong>{stats.training?.completed || 0}/{stats.training?.total_assignments || 0}</strong>
-                <small>Training</small>
+                <small>Training <ValueHelp label="Training completion">Completed assignments / total assignments from the player's scoped trainer-owned training assignments.</ValueHelp></small>
               </span>
               <span>
                 <strong>{Number(stats.wellness?.avg_rpe || 0).toFixed(1)}</strong>
-                <small>Avg RPE</small>
+                <small>Avg RPE <ValueHelp label="Average RPE">Database average of non-null RPE values in this player's performance logs, rounded to one decimal. The current display uses 0 when no average is available.</ValueHelp></small>
               </span>
             </div>
             <PlayerPerformanceAnalysis player={stats.player} logs={stats.logs || []} />
@@ -819,27 +813,27 @@ const AdminPlayers = ({ currentPath = '#coach/players' }) => {
 
           <div className="admin-stat-grid compact admin-player-stat-grid">
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Assignments</span>
+              <span className="admin-muted">Assignments <ValueHelp label="Training assignments">Count of scoped assignments from trainers assigned to this player's teams and drills owned by those trainers.</ValueHelp></span>
               <strong>{stats.training?.total_assignments || 0}</strong>
             </AdminCard>
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Completed</span>
+              <span className="admin-muted">Completed <ValueHelp label="Completed assignments">Number of the player's scoped assignments whose status is completed.</ValueHelp></span>
               <strong>{stats.training?.completed || 0}</strong>
             </AdminCard>
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Avg RPE</span>
+              <span className="admin-muted">Avg RPE <ValueHelp label="Average RPE">Average of non-null RPE values from the player's performance logs, rounded to one decimal; missing averages are shown as 0.</ValueHelp></span>
               <strong>{Number(stats.wellness?.avg_rpe || 0).toFixed(1)}</strong>
             </AdminCard>
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Attendance</span>
+              <span className="admin-muted">Attendance <ValueHelp label="Attendance logs">Count of attendance records returned for this player; it is not an attendance percentage.</ValueHelp></span>
               <strong>{stats.attendance?.length || 0}</strong>
             </AdminCard>
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Drill Success</span>
+              <span className="admin-muted">Drill Success <ValueHelp label="Drill success">Database average of per-drill success count ÷ (success count + failure count) × 100, excluding drills with no attempts, rounded to a whole percent. The current display uses 0 when no average is available.</ValueHelp></span>
               <strong>{Number(stats.drills?.avg_success_rate || 0).toFixed(0)}%</strong>
             </AdminCard>
             <AdminCard className="admin-player-stat-card">
-              <span className="admin-muted">Active Injuries</span>
+              <span className="admin-muted">Active Injuries <ValueHelp label="Active injuries">Count of returned injury records without a recovery date.</ValueHelp></span>
               <strong>{stats.active_injuries?.length || 0}</strong>
             </AdminCard>
           </div>
@@ -850,7 +844,7 @@ const AdminPlayers = ({ currentPath = '#coach/players' }) => {
                 <h3>Performance Logs</h3>
                 <span>{stats.logs?.length || 0} total</span>
               </div>
-              <PerformanceRadar actions={stats.actions || []} logs={stats.logs || []} />
+              <PerformanceRadar logs={stats.logs || []} />
             </section>
 
             <div className="admin-player-stats-side">
@@ -966,11 +960,11 @@ const AdminPlayers = ({ currentPath = '#coach/players' }) => {
           <table className="admin-native-table">
             <thead>
               <tr>
-                <th>Player</th>
-                <th>Team</th>
-                <th>Position</th>
-                <th>Jersey</th>
-                <th>Status</th>
+                <th>Player <ValueHelp label="Player">Name and contact details from the player's account.</ValueHelp></th>
+                <th>Team <ValueHelp label="Team">The player's linked team in the current roster.</ValueHelp></th>
+                <th>Position <ValueHelp label="Position">The position saved on the player's profile.</ValueHelp></th>
+                <th>Jersey <ValueHelp label="Jersey number">The jersey number saved on the player's profile.</ValueHelp></th>
+                <th>Status <ValueHelp label="Account status">Whether the player account is active or inactive.</ValueHelp></th>
                 <th>Actions</th>
               </tr>
             </thead>

@@ -5,7 +5,10 @@ import AdminLayout, {
   AdminField,
   AdminSelect,
   EmptyState,
+  GraphHoverHelp,
+  GraphValueHelp,
   StatCard,
+  ValueHelp,
   getName,
   moneylessNumber,
   positions,
@@ -160,7 +163,7 @@ function ComparisonBarChart({ rows, metric }) {
   if (!visibleRows.length) return <EmptyState>No comparison data yet.</EmptyState>
 
   return (
-    <div className="admin-comparison-rank-figure" role="img" aria-label="Player comparison ranking figure">
+    <div className="admin-comparison-rank-figure" role="group" aria-label="Player comparison ranking figure">
       <div className="admin-comparison-podium">
         {podiumRows.map((row, index) => {
           const value = metricValue(row, metric)
@@ -172,7 +175,7 @@ function ComparisonBarChart({ rows, metric }) {
               <strong>{row.name}</strong>
               <small>{row.team} - {row.position}</small>
               <b>{formatNumber(value)}</b>
-              <i style={{ height: `${Math.max(34, percent)}%`, background: chartColors[index % chartColors.length] }} />
+              <i style={{ height: `${Math.max(34, percent)}%`, background: chartColors[index % chartColors.length] }}><GraphHoverHelp className="admin-graph-whole-target" label={`${row.name}: ${formatNumber(value)}`} description={`Selected metric: ${comparisonMetrics.find((item) => item.value === metric)?.label}. Value ÷ the largest displayed value (${formatNumber(max)}) × 100; podium bars have a minimum visual height of 34%. The legacy metric can mix units.`} /></i>
             </article>
           )
         })}
@@ -191,13 +194,13 @@ function ComparisonBarChart({ rows, metric }) {
               <strong>{row.name}</strong>
               <span>{row.team} - {row.position}</span>
             </div>
-            <div className="admin-comparison-rank-ring" style={ringStyle}>
+            <GraphHoverHelp className="admin-comparison-rank-ring" style={ringStyle} label={`${row.name}: ${Math.round(width)}%`} description={`${formatNumber(value)} ÷ ${formatNumber(max)} × 100, with a minimum visual width of 4%, rounded for display. This compares the selected metric to the largest displayed player value.`}>
               <span>{Math.round(width)}%</span>
-            </div>
+            </GraphHoverHelp>
             <div className="admin-comparison-rank-bar">
-              <i style={{ width: `${width}%`, background: chartColors[index % chartColors.length] }} />
+              <GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${width}%` }} label={`${row.name}: ${formatNumber(value)}`} description={`The selected metric is ${comparisonMetrics.find((item) => item.value === metric)?.label}. The bar is scaled as ${formatNumber(value)} ÷ ${formatNumber(max)} × 100 with a minimum visible width of 4%. This legacy comparison can combine different log types and units.`}><i style={{ width: '100%', background: chartColors[index % chartColors.length] }} /></GraphHoverHelp>
             </div>
-            <b>{formatNumber(value)}</b>
+            <b>{formatNumber(value)}<ValueHelp label={`${row.name}: ${comparisonMetrics.find((item) => item.value === metric)?.label}`}>This is the player's selected comparison metric. The ring shows value ÷ largest displayed value × 100, with a minimum visual width of 4%.</ValueHelp></b>
           </article>
         )
       })}
@@ -228,8 +231,8 @@ function ComparisonRadar({ rows }) {
   }
 
   return (
-    <div className="admin-comparison-radar" role="img" aria-label="Top player comparison radar">
-      <svg viewBox={`0 0 ${size} ${size}`}>
+    <div className="admin-comparison-radar" role="group" aria-label="Top player comparison radar">
+      <svg viewBox={`0 0 ${size} ${size}`} role="group" aria-label="Player scores">
         {[0.25, 0.5, 0.75, 1].map((scale) => (
           <polygon
             className="admin-comparison-radar-grid"
@@ -251,9 +254,9 @@ function ComparisonRadar({ rows }) {
               <text x={label.x} y={label.y} textAnchor="middle" dominantBaseline="middle">
                 {row.name.split(' ')[0]}
               </text>
-              <circle cx={point.x} cy={point.y} r="5" className="admin-comparison-radar-point">
-                <title>{`${row.name}: ${row.score}`}</title>
-              </circle>
+              <GraphValueHelp label={`${row.name}: ${row.score}`} description={`Score = max(0, round(2 × positive values + average log value + total log value − error values)) = ${row.score}. Radar scale = ${row.score} ÷ ${max}, the highest displayed score. This legacy score can mix different types and units.`}>
+                <circle className="admin-graph-hit" cx={point.x} cy={point.y} r="12" /><circle cx={point.x} cy={point.y} r="5" className="admin-comparison-radar-point" />
+              </GraphValueHelp>
             </g>
           )
         })}
@@ -287,10 +290,10 @@ function PositionFitFigure({ rows }) {
                 <div className="admin-position-fit-slot-player">
                   <strong>{best.name}</strong>
                   <small>{best.team} - top {position} fit</small>
-                  <b>{best.fitScore}</b>
+                  <b>{best.fitScore}<ValueHelp label={`${position} fit score`}>A weighted sum of each candidate's normalized score, positive results, average value, trend and errors, plus 12 for a matching position. The result is rounded and limited to 0–100. Weights depend on position; the legacy inputs can mix units.</ValueHelp></b>
                 </div>
                 <i>
-                  <span style={{ width: `${best.fitScore}%`, background: chartColors[index % chartColors.length] }} />
+                  <GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${best.fitScore}%`, background: chartColors[index % chartColors.length] }} label={`${best.name}: ${best.fitScore} / 100`} description={`Weighted normalized player score, positive values, average, trend and errors for ${position}, plus 12 for matching the position; rounded and clamped to 0–100. Inputs can mix units.`} />
                 </i>
               </>
             ) : (
@@ -357,7 +360,7 @@ function DetailedComparisonFigure({ rows }) {
             </div>
             <div className="admin-comparison-detail-score">
               <div>
-                <small>Score</small>
+                <small>Score <ValueHelp label={`${row.name}: score`}>Maximum of zero and the rounded result of (2 × positive values) + average value + total value − error values. This legacy calculation can mix different measurement units.</ValueHelp></small>
                 <b>{formatNumber(row.score)}</b>
               </div>
               <i>
@@ -365,13 +368,13 @@ function DetailedComparisonFigure({ rows }) {
               </i>
             </div>
             <div className="admin-comparison-detail-stats">
-              <span><small>Positive</small><b>{formatNumber(row.positive)}</b></span>
-              <span><small>Errors</small><b>{formatNumber(row.errors)}</b></span>
-              <span><small>Average</small><b>{formatNumber(row.average)}</b></span>
-              <span><small>Logs</small><b>{moneylessNumber(row.logs)}</b></span>
+              <span><small>Positive <ValueHelp label="Positive results">Sum of log values with kill, ace, perfect, assist or stuff results. A missing or zero value counts as one.</ValueHelp></small><b>{formatNumber(row.positive)}</b></span>
+              <span><small>Errors <ValueHelp label="Error values">Sum of log values marked as errors. A missing or zero value counts as one.</ValueHelp></small><b>{formatNumber(row.errors)}</b></span>
+              <span><small>Average <ValueHelp label="Average log value">Total log values ÷ number of logs. A missing or zero value counts as one. Values with different units can be mixed in this legacy figure.</ValueHelp></small><b>{formatNumber(row.average)}</b></span>
+              <span><small>Logs <ValueHelp label="Log count">Number of performance logs for this player in the selected scope.</ValueHelp></small><b>{moneylessNumber(row.logs)}</b></span>
             </div>
             <div className={`admin-comparison-detail-trend ${trendTone}`}>
-              {row.trend > 0 ? '+' : ''}{formatNumber(row.trend)}
+              {row.trend > 0 ? '+' : ''}{formatNumber(row.trend)}<ValueHelp label="Trend">Sum of values in the later half of the player's logs minus the sum in the earlier half; the earlier half gets the extra entry when the count is odd. A missing or zero value counts as one.</ValueHelp>
             </div>
           </article>
         )
@@ -542,10 +545,10 @@ const AdminComparison = ({ currentPath = '#coach/comparison' }) => {
       </AdminCard>
 
       <div className="admin-stat-grid admin-comparison-stat-grid">
-        <StatCard icon={Users} label="Compared Players" value={state.loading ? '...' : moneylessNumber(visibleRows.length)} />
-        <StatCard icon={Table2} label="Performance Logs" value={state.loading ? '...' : moneylessNumber(totalLogs)} tone="secondary" />
-        <StatCard icon={TrendingUp} label="Average Score" value={state.loading ? '...' : formatNumber(averageScore)} tone="success" />
-        <StatCard icon={Scale} label="Current Leader" value={state.loading ? '...' : (leader?.name || '-')} tone="primary" />
+        <StatCard icon={Users} label="Compared Players" value={state.loading ? '...' : moneylessNumber(visibleRows.length)} explanation="Count of players remaining after the selected team and player filters." />
+        <StatCard icon={Table2} label="Performance Logs" value={state.loading ? '...' : moneylessNumber(totalLogs)} tone="secondary" explanation="Sum of performance-log counts for the displayed players. This page currently includes different types of performance logs." />
+        <StatCard icon={TrendingUp} label="Average Score" value={state.loading ? '...' : formatNumber(averageScore)} tone="success" explanation="Sum of displayed player scores ÷ displayed players. Each score is rounded from (2 × positive result values) + average log value + total log value − error values, with a minimum of zero. This legacy score mixes different log types and units." />
+        <StatCard icon={Scale} label="Current Leader" value={state.loading ? '...' : (leader?.name || '-')} tone="primary" explanation="The first displayed player after sorting by the selected comparison metric, highest value first." />
       </div>
 
       <div className="admin-position-decision-grid">

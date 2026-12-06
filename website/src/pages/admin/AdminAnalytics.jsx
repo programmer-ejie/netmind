@@ -5,21 +5,32 @@ import AdminLayout, {
   AdminField,
   AdminSelect,
   EmptyState,
+  GraphValueHelp,
   StatCard,
   StatusBadge,
+  ValueHelp,
   formatDate,
   getName,
   moneylessNumber,
-  parseRankings,
 } from './AdminLayout'
 import { listResource, readSavedUser } from '../../lib/api'
 
 const metricOptions = [
   { value: 'positive_results', label: 'Positive Results' },
-  { value: 'average_value', label: 'Average Value' },
   { value: 'errors', label: 'Errors' },
   { value: 'total_logs', label: 'Total Logs' },
 ]
+const practiceMetricOptions = [
+  { value: 'highest_jump', label: 'Jump (ft)' },
+  { value: 'avg_heart_rate', label: 'Heart rate (bpm)' },
+  { value: 'speed', label: 'Speed (km/h)' },
+  { value: 'spike_rating', label: 'Spike rating (out of 5)' },
+  { value: 'receive_rating', label: 'Receiving rating (out of 5)' },
+  { value: 'block_rating', label: 'Blocking rating (out of 5)' },
+  { value: 'serve_rating', label: 'Serve rating (out of 5)' },
+]
+const measurementMetric = (log) => String(log.notes || '').match(/metric:\s*([a-z_]+)/i)?.[1] || ''
+const isStaffMeasurement = (log) => /^(Performance record|Trainer attendance input|Sample data \(synthetic; not measured\))\n/i.test(String(log.notes || ''))
 
 const goodResults = new Set(['kill', 'ace', 'perfect', 'assist', 'stuff'])
 const actualMatchTypes = ['league', 'tournament', 'playoff']
@@ -38,7 +49,7 @@ const normalizeSessionType = (value = '') => String(value).toLowerCase()
 const isPracticeSession = (value) => ['practice', 'training', 'drill', 'friendly'].includes(normalizeSessionType(value))
 const isActualSession = (value) => ['match', 'game', 'actual', 'league', 'tournament', 'playoff'].includes(normalizeSessionType(value))
 const pct = (value, total) => (total ? Math.round((Number(value || 0) / total) * 100) : 0)
-const sumLogValues = (logs) => logs.reduce((sum, log) => sum + Number(log.value || 1), 0)
+const sumLogValues = (logs) => logs.length
 const listAllResource = async (resource, params = {}) => {
   const limit = params.limit || 100
   const rows = []
@@ -147,6 +158,21 @@ const buildPie = (counts) => {
   return { total, segments }
 }
 
+const InteractivePie = ({ stats, label }) => {
+  let offset = 0
+  const circumference = 2 * Math.PI * 25
+  return <svg className="admin-pie" viewBox="0 0 100 100" role="group" aria-label={label}>
+    {stats.segments.map((segment) => {
+      const portion = segment.value / stats.total
+      const start = offset
+      offset += portion
+      return <GraphValueHelp key={segment.label} label={`${segment.label}: ${segment.value}`} description={`${segment.value} ÷ ${stats.total} total = ${(portion * 100).toFixed(1)}% of the displayed categories.`}>
+        <circle cx="50" cy="50" r="25" fill="none" stroke={segment.color} strokeWidth="50" strokeDasharray={`${portion * circumference} ${circumference}`} strokeDashoffset={-start * circumference} transform="rotate(-90 50 50)" />
+      </GraphValueHelp>
+    })}
+  </svg>
+}
+
 const LineGraph = ({ labels, series }) => {
   const width = 720
   const height = 260
@@ -160,7 +186,7 @@ const LineGraph = ({ labels, series }) => {
 
   return (
     <div className="admin-line-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Team stat input line graph">
+      <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Team stat input line graph">
         {[0, 0.25, 0.5, 0.75, 1].map((step) => {
           const y = padding.top + innerHeight * step
           return (
@@ -181,9 +207,9 @@ const LineGraph = ({ labels, series }) => {
             <g key={item.label}>
               <polyline points={points} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
               {item.values.map((value, valueIndex) => (
-                <circle key={`${item.label}-${labels[valueIndex]}`} cx={xFor(valueIndex)} cy={yFor(value)} r="5" fill={color}>
-                  <title>{`${item.label} ${labels[valueIndex]}: ${value}`}</title>
-                </circle>
+                <GraphValueHelp key={`${item.label}-${labels[valueIndex]}`} label={`${item.label}: ${labels[valueIndex]}`} description={`Value: ${value}. Sum of saved action values for this team and result category. A missing or zero action value counts as 1; measurement and reflection records are excluded.`}>
+                  <circle cx={xFor(valueIndex)} cy={yFor(value)} r="12" fill="transparent" /><circle cx={xFor(valueIndex)} cy={yFor(value)} r="5" fill={color} />
+                </GraphValueHelp>
               ))}
             </g>
           )
@@ -201,7 +227,7 @@ const LineGraph = ({ labels, series }) => {
   )
 }
 
-const RadarChart = ({ data }) => {
+const RadarChart = ({ data, metric }) => {
   const size = 360
   const center = size / 2
   const radius = 126
@@ -226,8 +252,8 @@ const RadarChart = ({ data }) => {
     .join(' ')
 
   return (
-    <div className="admin-radar-chart" role="img" aria-label="Player comparison radar chart">
-      <svg viewBox={`0 0 ${size} ${size}`}>
+    <div className="admin-radar-chart" role="group" aria-label="Player comparison radar chart">
+      <svg viewBox={`0 0 ${size} ${size}`} role="group" aria-label="Player comparison values">
         {[0.25, 0.5, 0.75, 1].map((scale) => (
           <polygon
             key={scale}
@@ -257,9 +283,9 @@ const RadarChart = ({ data }) => {
           const point = pointFor(index, scale)
 
           return (
-            <circle key={`${item.label}-point`} cx={point.x} cy={point.y} r="5" className="admin-radar-point">
-              <title>{`${item.label}: ${moneylessNumber(item.value)}`}</title>
-            </circle>
+            <GraphValueHelp key={`${item.label}-point`} label={`${item.label}: ${moneylessNumber(item.value)}`} description={`${metric === 'positive_results' ? 'Count of positive match-action logs (kill, ace, perfect, assist, or stuff).' : metric === 'errors' ? 'Count of match-action logs marked as errors.' : 'Count of match-action logs.'} Radar position = this value ÷ largest displayed value (${max}). Measurement and reflection records are excluded.`}>
+              <circle cx={point.x} cy={point.y} r="12" fill="transparent" /><circle cx={point.x} cy={point.y} r="5" className="admin-radar-point" />
+            </GraphValueHelp>
           )
         })}
       </svg>
@@ -268,6 +294,7 @@ const RadarChart = ({ data }) => {
           <span key={item.label}>
             <b>{moneylessNumber(item.value)}</b>
             {item.label}
+            <ValueHelp label={`${item.label}: ${metricOptions.find((option) => option.value === metric)?.label || 'comparison'}`}>{metric === 'positive_results' ? 'Count of match-action logs with kill, ace, perfect, assist or stuff results.' : metric === 'errors' ? 'Count of match-action logs marked as errors.' : 'Count of match-action logs.'} The radar scales each value relative to the largest displayed player value; measurement and reflection records are excluded.</ValueHelp>
           </span>
         ))}
       </div>
@@ -338,6 +365,7 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
   const [activeView, setActiveView] = useState('practice')
   const [selectedTeamId, setSelectedTeamId] = useState('')
   const [metric, setMetric] = useState('positive_results')
+  const [practiceMetric, setPracticeMetric] = useState('highest_jump')
   const [winnersPage, setWinnersPage] = useState(1)
   const [rankingsPage, setRankingsPage] = useState(1)
   const [state, setState] = useState({
@@ -498,6 +526,7 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
   const visibleLogs = useMemo(() => (
     state.logs.filter((log) => {
       if (!coachPlayerIds.has(String(log.user_id))) return false
+      if (measurementMetric(log) || log.action_type === 'reflection') return false
       if (log.match_id) return visibleMatchIds.has(String(log.match_id))
       return activeView === 'practice' ? isPracticeSession(log.session_type) : isActualSession(log.session_type)
     })
@@ -506,6 +535,7 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
   const allVisibleLogs = useMemo(() => (
     state.logs.filter((log) => {
       if (!allCoachPlayerIds.has(String(log.user_id))) return false
+      if (measurementMetric(log) || log.action_type === 'reflection') return false
       if (log.match_id) return allVisibleMatchIds.has(String(log.match_id))
       return activeView === 'practice' ? isPracticeSession(log.session_type) : isActualSession(log.session_type)
     })
@@ -521,36 +551,22 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
     ))
   ), [allVisibleMatches, coachTeams, scoreRowsByMatch, state.teams])
 
-  const visibleComparisons = useMemo(() => (
-    state.comparisons.filter((comparison) => coachTeamIds.has(String(comparison.team_id)))
-  ), [coachTeamIds, state.comparisons])
-
   const comparisonData = useMemo(() => {
-    const comparison = visibleComparisons.find((item) => item.metric_name === metric) || visibleComparisons[0]
-    const rankings = parseRankings(comparison?.rankings)
-
-    if (rankings.length) {
-      const rows = rankings
-        .filter((row) => !coachPlayerIds.size || coachPlayerIds.has(String(row.player_id)))
-        .map((row) => ({
-        label: row.name || `#${row.player_id}`,
-        value: Number(row[metric]) || Number(row.average_value) || Number(row.total_logs) || 0,
-      }))
-
-      return rows.some((row) => row.value > 0)
-        ? rows.sort((a, b) => b.value - a.value)
-        : []
+    if (activeView === 'practice') {
+      return coachPlayers.flatMap((player) => {
+        const values = state.logs.filter((log) => String(log.user_id) === String(player.id) && isPracticeSession(log.session_type) && isStaffMeasurement(log) && measurementMetric(log) === practiceMetric && log.value != null && Number.isFinite(Number(log.value)))
+          .map((log) => Number(log.value) / (practiceMetric === 'highest_jump' ? 12 : 1))
+          .filter((value) => !practiceMetric.endsWith('_rating') || (value >= 1 && value <= 5))
+        return values.length ? [{ id: player.id, label: player.name, count: values.length, sum: values.reduce((sum, value) => sum + value, 0), value: Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(2)) }] : []
+      }).sort((a, b) => b.value - a.value)
     }
-
     const grouped = coachPlayers.map((player) => {
       const logs = visibleLogs.filter((log) => String(log.user_id) === String(player.id))
       const total = sumLogValues(logs)
       const positives = sumLogValues(logs.filter((log) => goodResults.has(log.result)))
       const errors = sumLogValues(logs.filter((log) => log.result === 'error'))
-      const avg = total / Math.max(logs.length, 1)
       const values = {
         positive_results: positives,
-        average_value: avg,
         errors,
         total_logs: total,
       }
@@ -561,7 +577,7 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
     return grouped.some((player) => player.value > 0)
       ? grouped.sort((a, b) => b.value - a.value)
       : []
-  }, [coachPlayerIds, coachPlayers, metric, visibleComparisons, visibleLogs])
+  }, [activeView, coachPlayers, metric, practiceMetric, state.logs, visibleLogs])
 
   const attendanceStats = useMemo(() => {
     const teamPlayerIds = state.teamMembers.reduce((acc, member) => {
@@ -808,10 +824,10 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
       </div>
 
       <div className="admin-stat-grid">
-        <StatCard icon={Users} label={`${roleLabel} Players`} value={moneylessNumber(totals.players)} />
-        <StatCard icon={Swords} label={activeView === 'practice' ? 'Practice Sets' : 'Actual Sets'} value={moneylessNumber(totals.sets)} tone="secondary" />
-        <StatCard icon={Trophy} label="Win Rate" value={`${totals.winRate}%`} tone="success" />
-        <StatCard icon={ClipboardCheck} label="Attendance Logs" value={moneylessNumber(visibleAttendance.length)} tone="success" />
+        <StatCard icon={Users} label={`${roleLabel} Players`} value={moneylessNumber(totals.players)} explanation={`Number of rostered players on the selected ${roleScope} teams. Current total: ${totals.players}.`} />
+        <StatCard icon={Swords} label={activeView === 'practice' ? 'Practice Sets' : 'Actual Sets'} value={moneylessNumber(totals.sets)} tone="secondary" explanation={`Count of saved set results for the selected teams and ${activeView} view. Current total: ${totals.sets}.`} />
+        <StatCard icon={Trophy} label="Win Rate" value={`${totals.winRate}%`} tone="success" explanation={totals.sets ? `Won sets ÷ all selected set results × 100, rounded to a whole percent. ${visibleSetResults.filter((result) => result.resolved_result === 'win').length} wins ÷ ${totals.sets} sets = ${totals.winRate}%. Draws and pending entries are included in the total.` : 'No selected set results are available, so the display defaults to 0%.'} />
+        <StatCard icon={ClipboardCheck} label="Attendance Logs" value={moneylessNumber(visibleAttendance.length)} tone="success" explanation={`Count of attendance records in the selected teams and ${activeView} view. This is a count of logs, not unique players.`} />
       </div>
 
       <div className="admin-grid admin-page-grid">
@@ -819,36 +835,33 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
           <div className="admin-card-header">
             <div>
               <h2>Player Comparison</h2>
-              <p className="admin-muted">Filtered to players on the {roleScope} roster.</p>
+              <p className="admin-muted">{activeView === 'practice' ? 'Average of recorded measurements for each player. Unrecorded players are omitted.' : `Match actions for players on the ${roleScope} roster.`}</p>
             </div>
             <AdminField label="Metric" className="admin-compact-field">
-              <AdminSelect value={metric} onChange={(event) => setMetric(event.target.value)}>
-                {metricOptions.map((option) => (
+              <AdminSelect value={activeView === 'practice' ? practiceMetric : metric} onChange={(event) => activeView === 'practice' ? setPracticeMetric(event.target.value) : setMetric(event.target.value)}>
+                {(activeView === 'practice' ? practiceMetricOptions : metricOptions).map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </AdminSelect>
             </AdminField>
           </div>
-          {comparisonData.length ? <RadarChart data={comparisonData} /> : <EmptyState>No comparison data yet.</EmptyState>}
+          {activeView === 'practice' && state.logs.some((log) => coachPlayerIds.has(String(log.user_id)) && isPracticeSession(log.session_type) && measurementMetric(log) === practiceMetric && String(log.notes || '').includes('Sample data (synthetic')) && <p className="admin-muted">This comparison includes synthetic sample data.</p>}
+          {comparisonData.length ? activeView === 'practice' ? <div className="performance-comparison-list">{comparisonData.map((item) => <div key={item.id} className="performance-comparison-row"><span>{item.label}</span><span><strong>{item.value.toFixed(2)} {practiceMetric === 'highest_jump' ? 'ft' : practiceMetric === 'speed' ? 'km/h' : practiceMetric === 'avg_heart_rate' ? 'bpm' : '/ 5'}</strong><ValueHelp label={`${item.label}: ${practiceMetricOptions.find((option) => option.value === practiceMetric)?.label}`}>Sum of {item.count} recorded {item.count === 1 ? 'value' : 'values'} ({item.sum.toFixed(2)}) ÷ {item.count} = {item.value.toFixed(2)}. Only staff-entered practice records for this metric are included.{practiceMetric === 'highest_jump' ? ' Stored inches are divided by 12 to show feet.' : ''}</ValueHelp></span></div>)}</div> : <RadarChart data={comparisonData} metric={metric} /> : <EmptyState>No comparison data yet.</EmptyState>}
         </AdminCard>
 
         <AdminCard className="admin-activity-card admin-analytics-card admin-analytics-side-card">
           <div className="admin-card-header">
-            <h2>Match Results</h2>
+            <h2>Match Results <ValueHelp label="Match results">Each result counts one saved set for a selected team. The chart divides each result count by the total number of selected set results.</ValueHelp></h2>
             <StatusBadge tone="secondary">{resultStats.total} sets</StatusBadge>
           </div>
           {resultStats.total ? (
             <div className="admin-pie-wrap">
-              <div
-                className="admin-pie"
-                style={{ background: `conic-gradient(${resultStats.segments.map((item) => item.segment).join(', ')})` }}
-                aria-label="Match result pie chart"
-              />
+              <InteractivePie stats={resultStats} label="Match result pie chart" />
               <div className="admin-pie-legend">
                 {resultStats.segments.map((item) => (
                   <span key={item.label}>
                     <i style={{ background: item.color }} />
-                    {item.label}: {item.value}
+                    {item.label}: {item.value}<ValueHelp label={`${item.label} share`}>{item.value} ÷ {resultStats.total} total set results × 100 = {(item.value / resultStats.total * 100).toFixed(1)}%.</ValueHelp>
                   </span>
                 ))}
               </div>
@@ -865,7 +878,7 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
         <AdminCard className="admin-chart-card admin-analytics-card admin-analytics-primary-card">
           <div className="admin-card-header">
             <div>
-              <h2>Team Performance</h2>
+              <h2>Team Performance <ValueHelp label="Team performance inputs">Each point is the sum of entered match action values for the team and result category. Actions without a value count as one. Measurement and reflection records are excluded.</ValueHelp></h2>
               <p className="admin-muted">Inputted stat totals by team for the selected match type.</p>
             </div>
             <StatusBadge tone="secondary">{moneylessNumber(teamStatInputTotal)} inputs</StatusBadge>
@@ -882,23 +895,19 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
 
         <AdminCard className="admin-activity-card admin-analytics-card admin-analytics-side-card">
           <div className="admin-card-header">
-            <h2>Attendance Report</h2>
+            <h2>Attendance Report <ValueHelp label="Attendance report">The chart groups the selected attendance information by status. Where roster coverage is available, it accounts for expected players; otherwise it uses attendance logs.</ValueHelp></h2>
             <StatusBadge tone="secondary">
               {attendanceStats.expectedTotal ? `${attendanceStats.expectedTotal} players` : `${attendanceStats.loggedTotal} logs`}
             </StatusBadge>
           </div>
           {attendanceStats.total ? (
             <div className="admin-pie-wrap">
-              <div
-                className="admin-pie"
-                style={{ background: `conic-gradient(${attendanceStats.segments.map((item) => item.segment).join(', ')})` }}
-                aria-label="Attendance pie chart"
-              />
+              <InteractivePie stats={attendanceStats} label="Attendance pie chart" />
               <div className="admin-pie-legend">
                 {attendanceStats.segments.map((item) => (
                   <span key={item.label}>
                     <i style={{ background: item.color }} />
-                    {item.label}: {item.value}
+                    {item.label}: {item.value}<ValueHelp label={`${item.label} share`}>{item.value} ÷ {attendanceStats.total} displayed attendance entries × 100 = {(item.value / attendanceStats.total * 100).toFixed(1)}%. Not-checked-in entries are estimated from the team roster for each session.</ValueHelp>
                   </span>
                 ))}
               </div>
@@ -921,24 +930,24 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
               <thead>
                 <tr>
                  <th>Team</th>
-                  <th>Sets</th>
-                  <th>Wins</th>
-                  <th>Losses</th>
-                  <th>Draws</th>
-                  <th>Win %</th>
-                  <th>Point Diff</th>
+                  <th>Sets <ValueHelp label="Sets">Count of saved set results for the team in the selected view.</ValueHelp></th>
+                  <th>Wins <ValueHelp label="Wins">Number of selected set results won by this team.</ValueHelp></th>
+                  <th>Losses <ValueHelp label="Losses">Number of selected set results lost by this team.</ValueHelp></th>
+                  <th>Draws <ValueHelp label="Draws">Number of selected set results recorded as draws.</ValueHelp></th>
+                  <th>Win % <ValueHelp label="Win percentage">Won sets ÷ all selected set results × 100, rounded to a whole percent. Draws are included in the total.</ValueHelp></th>
+                  <th>Point Diff <ValueHelp label="Point difference">Total points scored by the team minus total points scored by opponents across the selected sets.</ValueHelp></th>
                 </tr>
               </thead>
               <tbody>
                 {teamPerformance.map((team) => (
                   <tr key={team.id}>
                     <td>{team.team_name}</td>
-                    <td>{team.sets}</td>
-                    <td>{team.wins}</td>
-                    <td>{team.losses}</td>
-                    <td>{team.draws}</td>
-                    <td>{team.winRate}%</td>
-                    <td>{team.pointDiff}</td>
+                    <td>{team.sets}<ValueHelp label={`${team.team_name}: sets`}>Count of selected set-result entries for this team: {team.sets}.</ValueHelp></td>
+                    <td>{team.wins}<ValueHelp label={`${team.team_name}: wins`}>Count of selected set results marked as a win: {team.wins}.</ValueHelp></td>
+                    <td>{team.losses}<ValueHelp label={`${team.team_name}: losses`}>Count of selected set results marked as a loss: {team.losses}.</ValueHelp></td>
+                    <td>{team.draws}<ValueHelp label={`${team.team_name}: draws`}>Count of selected set results marked as a draw: {team.draws}.</ValueHelp></td>
+                    <td>{team.winRate}%<ValueHelp label={`${team.team_name}: win rate`}>{team.sets ? `${team.wins} won sets ÷ ${team.sets} selected set results × 100 = ${team.winRate}%, rounded.` : 'No set results are available; the display defaults to 0%.'} Draws and pending entries are included in the denominator.</ValueHelp></td>
+                    <td>{team.pointDiff}<ValueHelp label={`${team.team_name}: point difference`}>Sum of the team's scores minus the sum of opponent scores across the selected sets = {team.pointDiff}.</ValueHelp></td>
                   </tr>
                 ))}
               </tbody>
@@ -961,8 +970,8 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
                 <tr>
                   <th>Match</th>
                   <th>Date</th>
-                  <th>Score</th>
-                  <th>Winner</th>
+                  <th>Score <ValueHelp label="Set score">The saved score for the team and its opponent in that set.</ValueHelp></th>
+                  <th>Winner <ValueHelp label="Set winner">The team with the higher saved set score. Equal scores are recorded as a draw.</ValueHelp></th>
                   {activeView === 'actual' && <th>Status</th>}
                 </tr>
               </thead>
@@ -974,8 +983,8 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
                       {match.set_number ? ` - Set ${match.set_number}` : ''}
                     </td>
                     <td>{formatDate(match.match_date)}</td>
-                    <td>{formatResolvedScore(match)}</td>
-                    <td>{formatWinner(match)}</td>
+                    <td>{formatResolvedScore(match)}<ValueHelp label="Set score">Saved team and opponent scores for this set. A dash means a complete score is unavailable.</ValueHelp></td>
+                    <td>{formatWinner(match)}<ValueHelp label="Set winner">Determined from the saved scores: higher score wins, equal scores draw, and an incomplete score remains pending.</ValueHelp></td>
                     {activeView === 'actual' && (
                       <td><StatusBadge tone={match.resolved_result ? 'success' : 'secondary'}>{match.resolved_result || 'pending'}</StatusBadge></td>
                     )}
@@ -1021,26 +1030,26 @@ const AdminAnalytics = ({ currentPath = '#coach/analytics' }) => {
             <table className="admin-native-table">
               <thead>
                 <tr>
-                  <th>Rank</th>
+                  <th>Rank <ValueHelp label="Team rank">Saved ranking position when available; otherwise the position calculated from the team standings.</ValueHelp></th>
                   <th>Team</th>
-                  <th>Wins</th>
-                  <th>Set Wins</th>
-                  <th>Losses</th>
-                  <th>Win %</th>
-                  <th>Point Diff</th>
-                  <th>Calculated</th>
+                  <th>Wins <ValueHelp label="Ranking wins">Wins from the saved ranking, or wins counted from selected set results when calculated live.</ValueHelp></th>
+                  <th>Set Wins <ValueHelp label="Set wins">Set wins from the saved ranking; live standings count won set results.</ValueHelp></th>
+                  <th>Losses <ValueHelp label="Ranking losses">Losses from the saved ranking, or losses counted from selected set results when calculated live.</ValueHelp></th>
+                  <th>Win % <ValueHelp label="Ranking win percentage">Stored win percentage for saved rankings. Live standings calculate wins ÷ set results × 100.</ValueHelp></th>
+                  <th>Point Diff <ValueHelp label="Ranking point difference">Points scored minus points conceded in the ranking data or selected sets.</ValueHelp></th>
+                  <th>Calculated <ValueHelp label="Calculation date">When a stored ranking was calculated. Live means the table was derived from currently loaded results.</ValueHelp></th>
                 </tr>
               </thead>
               <tbody>
                 {visibleRankingRows.map((ranking) => (
                     <tr key={ranking.id}>
-                      <td>#{ranking.ranking_position}</td>
+                      <td>#{ranking.ranking_position}<ValueHelp label="Ranking position">{ranking.computed ? 'Position from the live ranking calculation.' : 'Position from the saved ranking record.'}</ValueHelp></td>
                       <td>{getName(coachTeams, ranking.team_id)}</td>
-                      <td>{ranking.wins || 0}</td>
-                      <td>{ranking.set_wins ?? ranking.points_for ?? 0}</td>
-                      <td>{ranking.losses || 0}</td>
-                      <td>{Number(ranking.win_percentage || 0).toFixed(1)}%</td>
-                      <td>{ranking.point_difference || 0}</td>
+                      <td>{ranking.wins || 0}<ValueHelp label="Ranking wins">{ranking.computed ? 'Count of won set results in the live calculation.' : 'Wins saved in this ranking record.'}</ValueHelp></td>
+                      <td>{ranking.set_wins ?? ranking.points_for ?? 0}<ValueHelp label="Ranking set wins">{ranking.set_wins == null && ranking.points_for != null ? 'Set wins were unavailable, so the display falls back to saved points for.' : ranking.computed ? 'Count of won set results in the live calculation.' : 'Set wins saved in this ranking record.'}</ValueHelp></td>
+                      <td>{ranking.losses || 0}<ValueHelp label="Ranking losses">{ranking.computed ? 'Count of lost set results in the live calculation.' : 'Losses saved in this ranking record.'}</ValueHelp></td>
+                      <td>{Number(ranking.win_percentage || 0).toFixed(1)}%<ValueHelp label="Ranking win percentage">{ranking.computed ? 'Won sets ÷ selected set results × 100, rounded for display.' : 'Win percentage saved in the ranking record, rounded for display.'}</ValueHelp></td>
+                      <td>{ranking.point_difference || 0}<ValueHelp label="Ranking point difference">{ranking.computed ? 'Total team points minus total opponent points for selected sets.' : 'Point difference saved in the ranking record.'}</ValueHelp></td>
                       <td>{ranking.computed ? 'Live' : formatDate(ranking.calculated_at)}</td>
                     </tr>
                   ))}

@@ -15,7 +15,7 @@ const { toLocalDateKey } = require("../utils/dateKeys");
 const { deletePlayerById } = require("../utils/playerDeletion");
 const { deleteTrainerById } = require("../utils/trainerDeletion");
 const { sendPasswordResetCodeEmail } = require("../utils/emailService");
-const { requireRoles, requireSelf } = require("../middleware/authorization");
+const { requireRoles, requireSelf, requirePlayerAccess } = require("../middleware/authorization");
 const {
   createRateLimiter,
   envNumber,
@@ -1198,6 +1198,27 @@ router.post("/training-assignments/:assignmentId/logs", asyncHandler(async (req,
 router.get("/players/:playerId/performance-logs", asyncHandler(async (req, res) => {
   const rows = await query("SELECT * FROM performance_logs WHERE user_id = ? ORDER BY created_at DESC", [req.params.playerId]);
   res.json(rows);
+}));
+
+router.patch("/players/:playerId/performance-logs/:logId", requireRoles("coach", "trainer"), requirePlayerAccess(), asyncHandler(async (req, res) => {
+  const rows = await query("SELECT * FROM performance_logs WHERE id = ? AND user_id = ?", [req.params.logId, req.params.playerId]);
+  const log = rows[0];
+  if (!log) throw new ApiError(404, "Performance record not found");
+  const metric = String(log.notes || "").match(/metric:\s*([a-z_]+)/i)?.[1];
+  const allowed = ["highest_jump", "strongest_spike", "avg_heart_rate", "speed", "spike_rating", "receive_rating", "block_rating", "serve_rating"];
+  if (!allowed.includes(metric)) throw new ApiError(400, "This performance log cannot be edited here");
+  const value = Number(req.body.value);
+  const date = req.body.date;
+  const session = req.body.session_type;
+  if (!Number.isFinite(value) || value <= 0 || value > 999999.99 || (metric.endsWith("_rating") && (!Number.isInteger(value) || value > 5))) throw new ApiError(400, "Invalid measurement value");
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) throw new ApiError(400, "Invalid date");
+  if (!["training", "match", "conditioning"].includes(session)) throw new ApiError(400, "Invalid session type");
+  let notes = String(log.notes || "");
+  notes = /session_date:\s*\d{4}-\d{2}-\d{2}/i.test(notes) ? notes.replace(/session_date:\s*\d{4}-\d{2}-\d{2}/i, `session_date: ${date}`) : `${notes}\nsession_date: ${date}`;
+  // Attendance-linked measurements retain their schedule and original session metadata.
+  if (/training_schedule_id:/i.test(notes) && (date !== (String(log.notes).match(/session_date:\s*(\d{4}-\d{2}-\d{2})/i)?.[1]) || session !== log.session_type)) throw new ApiError(400, "Attendance-linked records must keep their original date and session");
+  await query("UPDATE performance_logs SET value = ?, session_type = ?, notes = ? WHERE id = ? AND user_id = ?", [value, session, notes, req.params.logId, req.params.playerId]);
+  res.json(await getById("performance_logs", req.params.logId));
 }));
 
 router.post("/players/:playerId/performance-logs", asyncHandler(async (req, res) => {
