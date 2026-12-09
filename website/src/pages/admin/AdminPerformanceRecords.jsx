@@ -14,6 +14,9 @@ const metricDetails = {
   serve_rating: { label: 'Serve', unit: 'stars', action: 'serve', rating: true },
   strongest_spike: { label: 'Strongest spike', unit: 'km/h', action: 'spike' },
 }
+const entryMetrics = Object.keys(metricDetails).filter((key) => key !== 'strongest_spike')
+const emptyValues = () => Object.fromEntries(entryMetrics.map((key) => [key, '']))
+
 const metricFor = (log) => {
   const metric = String(log.notes || '').match(/metric:\s*([a-z_]+)/i)?.[1]
   return Object.hasOwn(metricDetails, metric) ? metric : null
@@ -43,7 +46,7 @@ export default function AdminPerformanceRecords({ currentPath }) {
   const savingRef = useRef(false)
   const [formError, setFormError] = useState('')
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ date: toLocalDateKey(), metric: 'highest_jump', value: '', session: 'training' })
+  const [form, setForm] = useState({ date: toLocalDateKey(), values: emptyValues(), session: 'training' })
 
   useEffect(() => {
     let alive = true
@@ -92,35 +95,44 @@ export default function AdminPerformanceRecords({ currentPath }) {
   async function save(event) {
     event.preventDefault()
     if (savingRef.current || !player) return
-    const value = Number(form.value)
-    const metric = metricDetails[form.metric]
-    if (!form.date || form.value === '' || !Number.isFinite(value) || value <= 0 || (metric.rating && (!Number.isInteger(value) || value > 5))) {
-      setFormError(metric.rating ? 'Choose a rating from one to five stars.' : 'Enter a date and a measurement greater than zero.')
+    const metrics = editing ? [metricFor(editing)] : entryMetrics
+    if (!form.date || metrics.some((key) => {
+      const value = Number(form.values[key])
+      return form.values[key] === '' || !Number.isFinite(value) || value <= 0 || (metricDetails[key].rating && (!Number.isInteger(value) || value > 5))
+    })) {
+      setFormError('Enter a date and all measurements greater than zero, and choose each rating from one to five stars.')
       return
     }
-    const storedValue = form.metric === 'highest_jump' ? value * 12 : value
-    if (records.some((log) => String(log.id) !== String(editing?.id) && metricFor(log) === form.metric && dateFor(log) === form.date && log.session_type === form.session && Math.abs(Number(log.value) - storedValue) < 0.005)) {
-      setFormError('An identical record already exists for this date and session.')
+    const duplicate = metrics.find((key) => {
+      const value = Number(form.values[key]) * (key === 'highest_jump' ? 12 : 1)
+      return records.some((log) => String(log.id) !== String(editing?.id) && metricFor(log) === key && dateFor(log) === form.date && log.session_type === form.session && Math.abs(Number(log.value) - value) < 0.005)
+    })
+    if (duplicate) {
+      setFormError(`An identical ${metricDetails[duplicate].label.toLowerCase()} record already exists for this date and session.`)
       return
     }
     try {
       savingRef.current = true
       setSaving(true)
-      const log = editing ? await apiRequest(`/players/${player.id}/performance-logs/${editing.id}`, { method: 'PATCH', body: { date: form.date, session_type: form.session, value: storedValue } }) : await apiRequest(`/players/${player.id}/performance-logs`, { method: 'POST', body: {
-        session_type: form.session, action_type: metric.action, result: 'normal', value: storedValue,
-        notes: `Performance record\nsession_date: ${form.date}\nmetric: ${form.metric}\n${metric.label}: ${value} ${metric.unit}`,
-      } })
-      setLogs((current) => editing ? current.map((item) => String(item.id) === String(log.id) ? log : item) : [log, ...current])
-      setForm((current) => ({ ...current, value: '' }))
+      for (const key of metrics) {
+        const metric = metricDetails[key]
+        const value = Number(form.values[key])
+        const storedValue = key === 'highest_jump' ? value * 12 : value
+        const log = editing ? await apiRequest(`/players/${player.id}/performance-logs/${editing.id}`, { method: 'PATCH', body: { date: form.date, session_type: form.session, value: storedValue } }) : await apiRequest(`/players/${player.id}/performance-logs`, { method: 'POST', body: {
+          session_type: form.session, action_type: metric.action, result: 'normal', value: storedValue,
+          notes: `Performance record\nsession_date: ${form.date}\nmetric: ${key}\n${metric.label}: ${value} ${metric.unit}`,
+        } })
+        setLogs((current) => editing ? current.map((item) => String(item.id) === String(log.id) ? log : item) : [log, ...current])
+      }
       setFormError('')
       setFormOpen(false)
-    } catch (err) { setFormError(err.message) }
+    } catch (err) { setFormError(`Some measurements may have been saved. Check the history before trying again. ${err.message}`) }
     finally { savingRef.current = false; setSaving(false) }
   }
 
   function openForm(log = null) {
     setEditing(log)
-    setForm(log ? { date: dateFor(log), metric: metricFor(log), value: String(displayValue(log)), session: log.session_type } : { date: toLocalDateKey(), metric: 'highest_jump', value: '', session: 'training' })
+    setForm(log ? { date: dateFor(log), values: { [metricFor(log)]: String(displayValue(log)) }, session: log.session_type } : { date: toLocalDateKey(), values: emptyValues(), session: 'training' })
     setFormError('')
     setFormOpen(true)
   }
@@ -201,16 +213,18 @@ export default function AdminPerformanceRecords({ currentPath }) {
               </div>}
               {formOpen && <div className="admin-offcanvas-backdrop" role="presentation" onMouseDown={() => { if (!saving) setFormOpen(false) }}>
                 <aside className="admin-offcanvas" role="dialog" aria-modal="true" aria-label="Add performance record" onMouseDown={(event) => event.stopPropagation()}>
-                  <div className="admin-offcanvas-header"><div><p className="admin-kicker">Performance Records</p><h2>{editing ? 'Edit record' : 'Add record'}</h2><small>Record a measurement for {player.name}.</small></div><button type="button" className="admin-modal-close" onClick={() => setFormOpen(false)} disabled={saving} aria-label="Close"><X size={18} /></button></div>
+                  <div className="admin-offcanvas-header"><div><p className="admin-kicker">Performance Records</p><h2>{editing ? 'Edit record' : 'Add record'}</h2><small>{editing ? 'Update a measurement' : 'Record measurements'} for {player.name}.</small></div><button type="button" className="admin-modal-close" onClick={() => setFormOpen(false)} disabled={saving} aria-label="Close"><X size={18} /></button></div>
               {formError && <div className="admin-alert" role="alert">{formError}</div>}
               <form onSubmit={save} className="admin-form performance-record-drawer-form">
                 {editing && /training_schedule_id:/i.test(editing.notes || '') && <p className="admin-muted">Attendance-linked records keep their original date and session.</p>}
                 <AdminField label="Date"><AdminInput type="date" required disabled={Boolean(editing && /training_schedule_id:/i.test(editing.notes || ''))} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></AdminField>
                 <AdminField label="Session"><AdminSelect disabled={Boolean(editing && /training_schedule_id:/i.test(editing.notes || ''))} value={form.session} onChange={(e) => setForm({ ...form, session: e.target.value })}><option value="training">Training</option><option value="match">Match</option><option value="conditioning">Conditioning</option></AdminSelect></AdminField>
-                <AdminField label="Measurement"><AdminSelect disabled={Boolean(editing)} value={form.metric} onChange={(e) => setForm({ ...form, metric: e.target.value, value: '' })}>{Object.entries(metricDetails).filter(([key]) => key !== 'strongest_spike' || editing?.notes?.includes('metric: strongest_spike')).map(([key, metric]) => <option key={key} value={key}>{metric.label} ({metric.rating ? '5-star rating' : metric.unit})</option>)}</AdminSelect></AdminField>
-                {metricDetails[form.metric].rating ? <AdminField label="Rating (out of 5)"><div className="performance-star-rating" role="radiogroup" aria-label={`${metricDetails[form.metric].label} rating`}>
-                  {[1, 2, 3, 4, 5].map((rating) => <button key={rating} type="button" role="radio" aria-checked={Number(form.value) === rating} aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} onClick={() => setForm({ ...form, value: String(rating) })}><Star size={25} fill={rating <= Number(form.value) ? 'currentColor' : 'none'} /></button>)}
-                </div></AdminField> : <AdminField label={`Value (${metricDetails[form.metric].unit})`}><AdminInput type="number" min="0.01" step="any" required value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} /></AdminField>}
+                {(editing ? [metricFor(editing)] : entryMetrics).map((key) => {
+                  const metric = metricDetails[key]
+                  return metric.rating ? <AdminField key={key} label={`${metric.label} (out of 5)`}><div className="performance-star-rating" role="radiogroup" aria-label={`${metric.label} rating`}>
+                    {[1, 2, 3, 4, 5].map((rating) => <button key={rating} type="button" role="radio" aria-checked={Number(form.values[key]) === rating} aria-label={`${rating} ${rating === 1 ? 'star' : 'stars'}`} onClick={() => setForm({ ...form, values: { ...form.values, [key]: String(rating) } })}><Star size={25} fill={rating <= Number(form.values[key]) ? 'currentColor' : 'none'} /></button>)}
+                  </div></AdminField> : <AdminField key={key} label={`${metric.label} (${metric.unit})`}><AdminInput type="number" min="0.01" step="any" required value={form.values[key]} onChange={(e) => setForm({ ...form, values: { ...form.values, [key]: e.target.value } })} /></AdminField>
+                })}
                 <div className="admin-profile-offcanvas-actions"><AdminButton type="button" variant="ghost" disabled={saving} onClick={() => setFormOpen(false)}>Cancel</AdminButton><AdminButton type="submit" disabled={saving}>{saving && <span className="performance-button-spinner" aria-hidden="true" />}{saving ? 'Saving...' : editing ? 'Save changes' : 'Save record'}</AdminButton></div>
               </form>
                 </aside>
