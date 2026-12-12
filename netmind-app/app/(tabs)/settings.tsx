@@ -30,6 +30,9 @@ export default function SettingsScreen() {
         />
       </Card>
 
+      <SectionTitle>Account</SectionTitle>
+      <PrimaryButton icon="lock" title="Change password" variant="outline" onPress={() => router.push('/password-recovery?account=1')} />
+
       <SectionTitle>Data</SectionTitle>
       <Card>
         <ListRow detail="Download training and match logs" icon="download" title="Data export" />

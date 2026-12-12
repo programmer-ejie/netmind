@@ -14,6 +14,8 @@ import AdminLayout, {
 } from './AdminLayout'
 import { listResource, readSavedUser } from '../../lib/api'
 
+// Keep these dashboard sections available for a future release.
+const showDetailedDashboardCharts = false
 const areaColors = ['#12aabd', '#ff6692', '#36c76c', '#ffb900']
 const TOP_PLAYERS_LIMIT = 5
 const positiveResults = new Set(['kill', 'ace', 'perfect', 'assist', 'stuff', 'good'])
@@ -665,6 +667,7 @@ const AdminDashboard = ({ currentPath = '#coach' }) => {
       </div>
 
       <div className="admin-grid">
+        {showDetailedDashboardCharts && <>
         <AdminCard className="admin-chart-card admin-analytics-card admin-dashboard-card admin-dashboard-chart-card">
           <div className="admin-card-header">
             <div>
@@ -708,9 +711,10 @@ const AdminDashboard = ({ currentPath = '#coach' }) => {
           )}
         </AdminCard>
 
+        </>}
         <PlayerImpactFigure players={topPlayers} loading={state.loading} />
 
-        <PositionCoverageFigure rows={positionCoverageRows} loading={state.loading} />
+        {showDetailedDashboardCharts && <PositionCoverageFigure rows={positionCoverageRows} loading={state.loading} />}
 
         <TrainingLoadFigure rows={assignmentStatusRows} loading={state.loading} />
 

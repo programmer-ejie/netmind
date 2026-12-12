@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Moon, Zap } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Moon, Trash2, Zap } from 'lucide-react'
 import AdminLayout, {
+  AdminButton,
   AdminCard,
   AdminSelect,
   EmptyState,
@@ -13,7 +14,7 @@ import AdminLayout, {
   formatDate,
   getName,
 } from './AdminLayout'
-import { listResource, readSavedUser } from '../../lib/api'
+import { deleteResource, listResource, readSavedUser } from '../../lib/api'
 import { toLocalDateKey } from '../../lib/dateKeys'
 
 const average = (rows, key) => {
@@ -173,6 +174,10 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
   const [checkinsPage, setCheckinsPage] = useState(1)
   const [injuriesPage, setInjuriesPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [selectedInjuries, setSelectedInjuries] = useState([])
+  const [deleting, setDeleting] = useState(false)
+  const deletingRef = useRef(false)
+  const selectAllRef = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -263,6 +268,35 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
     const start = (injuriesPage - 1) * WELLNESS_ROWS_PER_PAGE
     return injuries.slice(start, start + WELLNESS_ROWS_PER_PAGE)
   }, [injuries, injuriesPage])
+
+  const allInjuriesSelected = injuries.length > 0 && injuries.every((injury) => selectedInjuries.includes(String(injury.id)))
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedInjuries.length > 0 && !allInjuriesSelected
+  }, [selectedInjuries, allInjuriesSelected])
+
+  const deleteSelectedInjuries = async () => {
+    if (deletingRef.current || !selectedInjuries.length || !window.confirm(`Permanently delete ${selectedInjuries.length} selected injury report(s)? This cannot be undone.`)) return
+    deletingRef.current = true
+    setDeleting(true)
+    setError('')
+    const deleted = []
+    const failed = []
+    for (const id of selectedInjuries) {
+      try { await deleteResource('injury-logs', id); deleted.push(id) }
+      catch (err) { failed.push(err.message) }
+    }
+    const deletedIds = new Set(deleted)
+    const remaining = injuries.filter((injury) => !deletedIds.has(String(injury.id)))
+    setInjuries(remaining)
+    setLogs((current) => current.map((log) => ({
+      ...log,
+      injury: remaining.find((injury) => String(injury.player_id) === String(log.player_id) && dateKey(injury.occurred_at || injury.created_at) === dateKey(log.checkin_date)) || null,
+    })))
+    setSelectedInjuries((current) => current.filter((id) => !deletedIds.has(id)))
+    if (failed.length) setError(`${failed.length} injury report(s) could not be deleted. ${failed[0]}`)
+    deletingRef.current = false
+    setDeleting(false)
+  }
 
   useEffect(() => {
     setCheckinsPage(1)
@@ -391,12 +425,14 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
             <h2>Injury Reports</h2>
             <p className="admin-muted">Recent player-submitted injury reports from the app.</p>
           </div>
+          {isTrainerView && selectedInjuries.length > 0 && <AdminButton type="button" disabled={deleting} onClick={deleteSelectedInjuries}><Trash2 size={16} /> {deleting ? 'Deleting...' : `Delete selected (${selectedInjuries.length})`}</AdminButton>}
         </div>
 
         <div className="admin-table admin-injury-report-table">
           <table className="admin-native-table">
             <thead>
               <tr>
+                {isTrainerView && <th><input ref={selectAllRef} type="checkbox" aria-label="Select all loaded injury reports" checked={allInjuriesSelected} disabled={loading || deleting || !injuries.length} onChange={(event) => setSelectedInjuries(event.target.checked ? injuries.map((injury) => String(injury.id)) : [])} /></th>}
                 <th>Date <ValueHelp label="Injury date">The date the injury occurred, or the record creation date if not supplied.</ValueHelp></th>
                 <th>Player <ValueHelp label="Player">The player associated with the injury record.</ValueHelp></th>
                 <th>Status <ValueHelp label="Injury status">Whether the injury record has a recovery date.</ValueHelp></th>
@@ -406,9 +442,10 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
             </thead>
             <tbody>
               {loading ? (
-                <TableSkeletonRows rows={4} columns={5} />
+                <TableSkeletonRows rows={4} columns={isTrainerView ? 6 : 5} />
               ) : visibleInjuries.map((injury) => (
                 <tr key={injury.id}>
+                  {isTrainerView && <td><input type="checkbox" aria-label={`Select injury report for ${getName(players, injury.player_id)} on ${formatDate(injury.occurred_at || injury.created_at)}`} checked={selectedInjuries.includes(String(injury.id))} disabled={deleting} onChange={(event) => setSelectedInjuries((current) => event.target.checked ? [...current, String(injury.id)] : current.filter((id) => id !== String(injury.id)))} /></td>}
                   <td>{formatDate(injury.occurred_at || injury.created_at)}</td>
                   <td>
                     <strong>{getName(players, injury.player_id)}</strong>

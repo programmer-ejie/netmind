@@ -41,6 +41,8 @@ export default function AdminPerformanceRecords({ currentPath }) {
   const [editing, setEditing] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
   const [deleteLog, setDeleteLog] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
+  const selectAllRef = useRef(null)
   const [deleteError, setDeleteError] = useState('')
   const deletingRef = useRef(false)
   const savingRef = useRef(false)
@@ -75,6 +77,8 @@ export default function AdminPerformanceRecords({ currentPath }) {
   }, [user?.id, user?.role])
 
   useEffect(() => {
+    setSelectedIds([])
+    setDeleteLog(null)
     if (!playerId) return
     let alive = true
     setLoadingLogs(true)
@@ -91,6 +95,11 @@ export default function AdminPerformanceRecords({ currentPath }) {
   const teamPlayers = players.filter((player) => selectedMembers.some((member) => String(member.player_id) === String(player.id)))
   const player = players.find((item) => String(item.id) === String(playerId) && visibleMembers.some((member) => String(member.player_id) === String(item.id)))
   const records = logs.filter((log) => metricFor(log)).sort((a, b) => dateFor(b).localeCompare(dateFor(a)) || Number(b.id) - Number(a.id))
+
+  const allSelected = records.length > 0 && records.every((log) => selectedIds.includes(String(log.id)))
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedIds.length > 0 && !allSelected
+  }, [selectedIds, allSelected])
 
   async function save(event) {
     event.preventDefault()
@@ -138,17 +147,23 @@ export default function AdminPerformanceRecords({ currentPath }) {
   }
 
   async function remove() {
-    const log = deleteLog
-    if (!log || deletingRef.current) return
-    try {
-      deletingRef.current = true
-      setDeletingId(log.id)
-      await deleteResource('performance-logs', log.id)
-      setLogs((current) => current.filter((item) => String(item.id) !== String(log.id)))
-      setDeleteLog(null)
-      setDeleteError('')
-    } catch (err) { setDeleteError(err.message) }
-    finally { deletingRef.current = false; setDeletingId(null) }
+    if (!deleteLog || deletingRef.current) return
+    const ids = deleteLog.bulk ? selectedIds : [String(deleteLog.id)]
+    if (!ids.length) return
+    deletingRef.current = true
+    setDeletingId('deleting')
+    const failed = []
+    for (const id of ids) {
+      try {
+        await deleteResource('performance-logs', id)
+        setLogs((current) => current.filter((item) => String(item.id) !== id))
+        setSelectedIds((current) => current.filter((selected) => selected !== id))
+      } catch (err) { failed.push(err.message) }
+    }
+    if (failed.length) setDeleteError(`${failed.length} record(s) could not be deleted. ${failed[0]}`)
+    else { setDeleteLog(null); setDeleteError('') }
+    deletingRef.current = false
+    setDeletingId(null)
   }
 
   return (
@@ -196,19 +211,19 @@ export default function AdminPerformanceRecords({ currentPath }) {
             {!player ? <EmptyState>Choose a player from one of your teams.</EmptyState> : <>
               <div className="admin-card-header">
                 <div><h3>Measurement history</h3><p className="admin-muted">Recorded measurements and ratings</p></div>
-                <AdminButton type="button" disabled={loadingLogs} onClick={() => openForm()}><Plus size={16} /> Add record</AdminButton>
+                <div className="performance-record-actions">{selectedIds.length > 0 && <AdminButton type="button" variant="ghost" disabled={Boolean(deletingId)} onClick={() => { setDeleteError(''); setDeleteLog({ bulk: true }) }}><Trash2 size={16} /> Delete selected ({selectedIds.length})</AdminButton>}<AdminButton type="button" disabled={loadingLogs} onClick={() => openForm()}><Plus size={16} /> Add record</AdminButton></div>
               </div>
               {loadingLogs ? <ListSkeleton rows={4} /> : <div className="admin-table"><table className="admin-native-table performance-record-table">
-                <thead><tr><th>Date <ValueHelp label="Record date">The session date saved in the record; if absent, the log creation date is displayed.</ValueHelp></th><th>Measurement <ValueHelp label="Measurement">The type of recorded physical measurement or skill rating.</ValueHelp></th><th>Value <ValueHelp label="Record value">A single recorded value. Jump is converted from stored inches to feet; skill ratings are shown out of five stars.</ValueHelp></th><th>Session <ValueHelp label="Session type">The training, match, or conditioning session type saved on the log.</ValueHelp></th><th>Actions</th></tr></thead>
-                <tbody>{records.length ? records.map((log) => <tr key={log.id}><td>{formatDate(dateFor(log))}</td><td>{metricDetails[metricFor(log)].label}</td><td>{metricDetails[metricFor(log)].rating ? <span className="performance-record-stars" role="img" aria-label={`${Number(log.value)} out of 5 stars`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={17} fill={star <= Number(log.value) ? 'currentColor' : 'none'} aria-hidden="true" />)}</span> : <>{displayValue(log)} {metricDetails[metricFor(log)].unit}</>}<ValueHelp label={`${metricDetails[metricFor(log)].label} record`}>{metricFor(log) === 'highest_jump' ? `One recorded jump measurement. Stored ${log.value} inches ÷ 12 = ${displayValue(log)} feet (rounded to four decimals).` : metricDetails[metricFor(log)].rating ? `One recorded skill rating: ${Number(log.value)} out of 5 stars. This is a single rating, not an average.` : `One recorded ${metricDetails[metricFor(log)].label.toLowerCase()} measurement: ${log.value} ${metricDetails[metricFor(log)].unit}.`}{String(log.notes || '').includes('Sample data (synthetic') ? ' This is synthetic sample data.' : ''} Date: {formatDate(dateFor(log))}; session: {log.session_type}.</ValueHelp></td><td>{log.session_type}</td><td><div className="performance-record-actions"><button type="button" onClick={() => openForm(log)} aria-label={`Edit ${metricDetails[metricFor(log)].label} record`} title="Edit record"><Pencil size={17} /></button><button type="button" disabled={Boolean(deletingId)} onClick={() => { setDeleteError(''); setDeleteLog(log) }} aria-label={`Delete ${metricDetails[metricFor(log)].label} record`} title="Delete record"><Trash2 size={17} /></button></div></td></tr>) : <tr><td colSpan={5} className="performance-record-empty">No performance records yet.</td></tr>}</tbody>
+                <thead><tr><th><input ref={selectAllRef} type="checkbox" aria-label="Select all performance records" checked={allSelected} disabled={!records.length || Boolean(deletingId)} onChange={(event) => setSelectedIds(event.target.checked ? records.map((log) => String(log.id)) : [])} /></th><th>Date <ValueHelp label="Record date">The session date saved in the record; if absent, the log creation date is displayed.</ValueHelp></th><th>Measurement <ValueHelp label="Measurement">The type of recorded physical measurement or skill rating.</ValueHelp></th><th>Value <ValueHelp label="Record value">A single recorded value. Jump is converted from stored inches to feet; skill ratings are shown out of five stars.</ValueHelp></th><th>Session <ValueHelp label="Session type">The training, match, or conditioning session type saved on the log.</ValueHelp></th><th>Actions</th></tr></thead>
+                <tbody>{records.length ? records.map((log) => <tr key={log.id}><td><input type="checkbox" aria-label={`Select ${metricDetails[metricFor(log)].label} record from ${formatDate(dateFor(log))}`} checked={selectedIds.includes(String(log.id))} disabled={Boolean(deletingId)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, String(log.id)] : current.filter((id) => id !== String(log.id)))} /></td><td>{formatDate(dateFor(log))}</td><td>{metricDetails[metricFor(log)].label}</td><td>{metricDetails[metricFor(log)].rating ? <span className="performance-record-stars" role="img" aria-label={`${Number(log.value)} out of 5 stars`}>{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={17} fill={star <= Number(log.value) ? 'currentColor' : 'none'} aria-hidden="true" />)}</span> : <>{displayValue(log)} {metricDetails[metricFor(log)].unit}</>}<ValueHelp label={`${metricDetails[metricFor(log)].label} record`}>{metricFor(log) === 'highest_jump' ? `One recorded jump measurement. Stored ${log.value} inches ÷ 12 = ${displayValue(log)} feet (rounded to four decimals).` : metricDetails[metricFor(log)].rating ? `One recorded skill rating: ${Number(log.value)} out of 5 stars. This is a single rating, not an average.` : `One recorded ${metricDetails[metricFor(log)].label.toLowerCase()} measurement: ${log.value} ${metricDetails[metricFor(log)].unit}.`}{String(log.notes || '').includes('Sample data (synthetic') ? ' This is synthetic sample data.' : ''} Date: {formatDate(dateFor(log))}; session: {log.session_type}.</ValueHelp></td><td>{log.session_type}</td><td><div className="performance-record-actions"><button type="button" onClick={() => openForm(log)} aria-label={`Edit ${metricDetails[metricFor(log)].label} record`} title="Edit record"><Pencil size={17} /></button><button type="button" disabled={Boolean(deletingId)} onClick={() => { setDeleteError(''); setDeleteLog(log) }} aria-label={`Delete ${metricDetails[metricFor(log)].label} record`} title="Delete record"><Trash2 size={17} /></button></div></td></tr>) : <tr><td colSpan={6} className="performance-record-empty">No performance records yet.</td></tr>}</tbody>
               </table></div>}
               {deleteLog && <div className="admin-offcanvas-backdrop" role="presentation" onMouseDown={() => { if (!deletingId) setDeleteLog(null) }}>
                 <aside className="admin-offcanvas admin-delete-drill-offcanvas" role="dialog" aria-modal="true" aria-label="Delete performance record" onMouseDown={(event) => event.stopPropagation()}>
                   <div className="admin-offcanvas-header"><div><p className="admin-kicker">Delete Record</p><h2>Delete</h2><small>This action cannot be undone.</small></div><button type="button" className="admin-modal-close admin-danger-close" onClick={() => setDeleteLog(null)} disabled={Boolean(deletingId)} aria-label="Close delete confirmation"><X size={18} /></button></div>
-                  <div className="admin-password-warning admin-delete-warning-tip"><AlertTriangle size={18} /><p>This will permanently delete the selected performance record.</p></div>
+                  <div className="admin-password-warning admin-delete-warning-tip"><AlertTriangle size={18} /><p>This will permanently delete {deleteLog.bulk ? `${selectedIds.length} selected performance record${selectedIds.length === 1 ? '' : 's'}` : 'the selected performance record'}.</p></div>
                   {deleteError && <div className="admin-alert" role="alert">{deleteError}</div>}
-                  <div className="admin-delete-summary"><span className="admin-player"><span><strong>{metricDetails[metricFor(deleteLog)].label}</strong><small>{formatDate(dateFor(deleteLog))} · {displayValue(deleteLog)} {metricDetails[metricFor(deleteLog)].unit} · {deleteLog.session_type}</small></span></span></div>
-                  <div className="admin-profile-offcanvas-actions"><AdminButton type="button" variant="ghost" disabled={Boolean(deletingId)} onClick={() => setDeleteLog(null)}>Cancel</AdminButton><AdminButton type="button" className="admin-confirm-button" onClick={remove} disabled={Boolean(deletingId)}>{deletingId ? <span className="performance-button-spinner" aria-hidden="true" /> : <Trash2 size={16} />}{deletingId ? 'Deleting...' : 'Delete Record'}</AdminButton></div>
+                  {!deleteLog.bulk && <div className="admin-delete-summary"><span className="admin-player"><span><strong>{metricDetails[metricFor(deleteLog)].label}</strong><small>{formatDate(dateFor(deleteLog))} · {displayValue(deleteLog)} {metricDetails[metricFor(deleteLog)].unit} · {deleteLog.session_type}</small></span></span></div>}
+                  <div className="admin-profile-offcanvas-actions"><AdminButton type="button" variant="ghost" disabled={Boolean(deletingId)} onClick={() => setDeleteLog(null)}>Cancel</AdminButton><AdminButton type="button" className="admin-confirm-button" onClick={remove} disabled={Boolean(deletingId)}>{deletingId ? <span className="performance-button-spinner" aria-hidden="true" /> : <Trash2 size={16} />}{deletingId ? 'Deleting...' : deleteLog.bulk ? 'Delete Selected' : 'Delete Record'}</AdminButton></div>
                 </aside>
               </div>}
               {formOpen && <div className="admin-offcanvas-backdrop" role="presentation" onMouseDown={() => { if (!saving) setFormOpen(false) }}>

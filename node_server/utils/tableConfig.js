@@ -343,7 +343,7 @@ const tables = {
     writePolicy: {
       create: false,
       update: false,
-      delete: false,
+      delete: { roles: ["trainer"] },
     },
     filterFields: ["player_id", "body_part", "severity", "reported_by"],
     searchFields: ["injury_type", "notes"],

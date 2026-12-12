@@ -14,7 +14,7 @@ const {
 } = require("../middleware/rateLimit");
 const asyncHandler = require("../utils/asyncHandler");
 const ApiError = require("../utils/apiError");
-const { sendTemporaryPasswordEmail } = require("../utils/emailService");
+const { sendTemporaryPasswordEmail, sendPasswordResetCodeEmail } = require("../utils/emailService");
 
 const router = express.Router();
 const BCRYPT_ROUNDS = Number(process.env.BCRYPT_ROUNDS || 10);
@@ -34,6 +34,50 @@ const loginLimiter = createRateLimiter({
   keyGenerator: authEmailKey,
   message: "Too many login attempts. Try again later.",
 });
+
+// Recovery codes are scoped to player accounts and expire after ten minutes.
+const playerRecoveryCodes = new Map();
+const recoveryIpLimiter = createRateLimiter({ name: "player-recovery-ip", windowMs: 15 * 60 * 1000, max: 20, keyGenerator: getClientIp, message: "Too many recovery attempts. Try again later." });
+const recoveryEmailLimiter = createRateLimiter({ name: "player-recovery-email", windowMs: 15 * 60 * 1000, max: 5, keyGenerator: (req) => normalizeRateKeyPart(req.body?.email) || "no-email", message: "Too many recovery attempts. Try again later." });
+
+router.post("/player-password-reset/request", recoveryIpLimiter, recoveryEmailLimiter, asyncHandler(async (req, res) => {
+  const email = String(req.body.email || "").trim().toLowerCase();
+  if (!email || email.length > 254) throw new ApiError(400, "Enter your registered email address");
+  const rows = await query("SELECT id, name, email FROM users WHERE LOWER(email) = ? AND role = 'player' AND is_active = TRUE", [email]);
+  const user = rows[0];
+  if (user) {
+    const existing = playerRecoveryCodes.get(email);
+    if (!existing || existing.createdAt + 60000 <= Date.now()) {
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+      const record = { hash: crypto.createHash("sha256").update(code).digest("hex"), userId: user.id, createdAt: Date.now(), expiresAt: Date.now() + 600000, attempts: 0 };
+      playerRecoveryCodes.set(email, record);
+      try { await sendPasswordResetCodeEmail({ to: user.email, name: user.name, code: `${code.slice(0, 3)}-${code.slice(3)}` }); }
+      catch (error) { if (playerRecoveryCodes.get(email) === record) playerRecoveryCodes.delete(email); logEmailFailure("player-recovery", error); }
+    }
+  }
+  res.json({ message: "If an eligible player account exists, a code has been sent to its email." });
+}));
+
+router.post("/player-password-reset/confirm", recoveryIpLimiter, recoveryEmailLimiter, asyncHandler(async (req, res) => {
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const code = String(req.body.code || "").replace(/\D/g, "");
+  const password = String(req.body.new_password || "");
+  if (password.length < 6 || Buffer.byteLength(password, "utf8") > 72) throw new ApiError(400, "Password must be at least 6 characters and at most 72 bytes.");
+  const record = playerRecoveryCodes.get(email);
+  if (!record || record.expiresAt <= Date.now() || record.attempts >= 5) {
+    playerRecoveryCodes.delete(email);
+    throw new ApiError(400, "Invalid or expired code. Request a new code.");
+  }
+  record.attempts += 1;
+  const hash = crypto.createHash("sha256").update(code).digest("hex");
+  if (code.length !== 6 || !crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(record.hash, "hex"))) throw new ApiError(400, "Invalid or expired code. Request a new code if needed.");
+  // Consume before the asynchronous hash so a code cannot be used concurrently.
+  playerRecoveryCodes.delete(email);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const result = await query("UPDATE users SET password_hash = ? WHERE id = ? AND LOWER(email) = ? AND role = 'player' AND is_active = TRUE", [passwordHash, record.userId, email]);
+  if (!result.affectedRows) throw new ApiError(400, "Unable to update this account. Request a new code.");
+  res.json({ message: "Password updated. You can sign in with your new password." });
+}));
 
 function signToken(user) {
   return jwt.sign(

@@ -162,6 +162,9 @@ export default function LoginScreen() {
                   </Pressable>
                 </View>
 
+                <Pressable accessibilityRole="button" onPress={() => router.push('/password-recovery')} style={{ alignSelf: 'flex-end', paddingVertical: 12 }}>
+                  <Text style={{ color: colors.court, fontWeight: '700' }}>Forgot password?</Text>
+                </Pressable>
                 <PrimaryButton
                   icon="login"
                   disabled={isSubmitting}

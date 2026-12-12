@@ -221,6 +221,8 @@ export const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || defaultApiBase).rep
 
 const PUBLIC_AUTH_PATHS = new Set([
   '/auth/login',
+  '/auth/player-password-reset/request',
+  '/auth/player-password-reset/confirm',
   '/auth/register',
   '/auth/register-coach',
   '/auth/register-trainer',
