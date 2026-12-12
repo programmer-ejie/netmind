@@ -4,13 +4,18 @@ import AdminLayout, {
   AdminCard,
   AdminSelect,
   EmptyState,
+  GraphHoverHelp,
+  GraphValueHelp,
   StatCard,
   StatusBadge,
+  ValueHelp,
   initials,
   moneylessNumber,
 } from './AdminLayout'
 import { listResource, readSavedUser } from '../../lib/api'
 
+// Keep these dashboard sections available for a future release.
+const showDetailedDashboardCharts = false
 const areaColors = ['#12aabd', '#ff6692', '#36c76c', '#ffb900']
 const TOP_PLAYERS_LIMIT = 5
 const positiveResults = new Set(['kill', 'ace', 'perfect', 'assist', 'stuff', 'good'])
@@ -55,10 +60,10 @@ const ActivityMixChart = ({ labels, actions, total }) => {
   const maxDateValue = Math.max(...actions.flatMap((item) => item.values), 1)
 
   return (
-    <div className="admin-activity-mix-chart" role="img" aria-label="Performance action mix chart">
+    <div className="admin-activity-mix-chart" role="group" aria-label="Performance action mix chart">
       <div className="admin-activity-mix-total">
         <strong>{moneylessNumber(total)}</strong>
-        <span>Total inputs</span>
+        <span>Total inputs <ValueHelp label="Total inputs">Sum of the values in the displayed action categories over the displayed dates. A missing or zero log value counts as one. This legacy chart can combine different units, so it should not be treated as a single performance score.</ValueHelp></span>
       </div>
 
       <div className="admin-activity-mix-list">
@@ -74,11 +79,11 @@ const ActivityMixChart = ({ labels, actions, total }) => {
                   <strong>{item.label}</strong>
                   <span>{moneylessNumber(item.total)} inputs</span>
                 </div>
-                <div className="admin-activity-mix-bar" aria-hidden="true">
-                  <i style={{ width: `${width}%` }} />
+                <div className="admin-activity-mix-bar">
+                  <GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${width}%` }} label={`${item.label}: ${moneylessNumber(item.total)}`} description={`Sum of displayed ${item.label} log values across the displayed dates: ${moneylessNumber(item.total)}. Missing or zero values count as one. Share = ${moneylessNumber(item.total)} ÷ ${moneylessNumber(total)} × 100 = ${percent}%, rounded. Different units may be mixed.`}><i style={{ width: '100%' }} /></GraphHoverHelp>
                 </div>
               </div>
-              <b>{percent}%</b>
+              <b>{percent}%<ValueHelp label={`${item.label} share`}>{moneylessNumber(item.total)} ÷ {moneylessNumber(total)} × 100 = {percent}%, rounded to a whole percent. The denominator covers only the displayed actions and dates.</ValueHelp></b>
             </div>
           )
         })}
@@ -96,10 +101,11 @@ const ActivityMixChart = ({ labels, actions, total }) => {
               const opacity = value ? 0.22 + (value / maxDateValue) * 0.68 : 0.08
 
               return (
-                <span
+                <GraphHoverHelp
                   key={`${item.label}-${label}`}
                   style={{ '--action-color': item.color, '--heat-opacity': opacity }}
-                  title={`${item.label} on ${label}: ${moneylessNumber(value)}`}
+                  label={`${item.label} on ${label}: ${moneylessNumber(value)}`}
+                  description="Sum of the log values for this action and displayed date. Missing or zero values count as one. Color intensity is scaled against the largest displayed daily action value; different log types may use different units."
                 />
               )
             })
@@ -121,23 +127,21 @@ const BoxChart = ({ stats }) => {
 
   return (
     <div className="admin-box-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Player performance score distribution">
+      <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Player performance score distribution">
         <line x1={xFor(stats.min)} x2={xFor(stats.max)} y1={y} y2={y} className="admin-box-whisker" />
-        <line x1={xFor(stats.min)} x2={xFor(stats.min)} y1={y - 24} y2={y + 24} className="admin-box-whisker" />
-        <line x1={xFor(stats.max)} x2={xFor(stats.max)} y1={y - 24} y2={y + 24} className="admin-box-whisker" />
-        <rect x={xFor(stats.q1)} y={y - 34} width={Math.max(8, xFor(stats.q3) - xFor(stats.q1))} height="68" rx="8" className="admin-box-range" />
-        <line x1={xFor(stats.median)} x2={xFor(stats.median)} y1={y - 38} y2={y + 38} className="admin-box-median" />
-        <circle cx={xFor(stats.average)} cy={y} r="6" className="admin-box-average">
-          <title>{`Average: ${stats.average.toFixed(1)}`}</title>
-        </circle>
+        <GraphValueHelp label={`Minimum: ${stats.min}`} description="Minimum of the player log-value totals and zero. Missing or zero log values count as one; the legacy totals may combine different units."><line x1={xFor(stats.min)} x2={xFor(stats.min)} y1={y - 24} y2={y + 24} className="admin-box-whisker" /><circle className="admin-graph-hit" cx={xFor(stats.min)} cy={y - 24} r="10" /></GraphValueHelp>
+        <GraphValueHelp label={`Maximum: ${stats.max}`} description="Maximum of the player log-value totals and zero. Missing or zero log values count as one; the legacy totals may combine different units."><line x1={xFor(stats.max)} x2={xFor(stats.max)} y1={y - 24} y2={y + 24} className="admin-box-whisker" /><circle className="admin-graph-hit" cx={xFor(stats.max)} cy={y - 24} r="10" /></GraphValueHelp>
+        <GraphValueHelp label={`Interquartile range: ${stats.q1.toFixed(1)} to ${stats.q3.toFixed(1)}`} description="The box extends from the 25th to 75th percentile, using interpolation between sorted player totals. Each total sums that player's log values, substituting one for a missing or zero value; totals may combine different units."><rect x={xFor(stats.q1)} y={y - 34} width={Math.max(8, xFor(stats.q3) - xFor(stats.q1))} height="68" rx="8" className="admin-box-range" /></GraphValueHelp>
+        <GraphValueHelp label={`Median: ${stats.median.toFixed(1)}`} description="The 50th percentile of the sorted player totals, interpolated when needed. Each total sums the player's log values, with missing or zero values counted as one; totals may combine units."><line x1={xFor(stats.median)} x2={xFor(stats.median)} y1={y - 38} y2={y + 38} className="admin-box-median" /><circle className="admin-graph-hit" cx={xFor(stats.median)} cy={y - 38} r="10" /></GraphValueHelp>
+        <GraphValueHelp label={`Average: ${stats.average.toFixed(1)}`} description="Sum of scoped player log-value totals ÷ number of scoped players, rounded to one decimal. A missing or zero log value counts as one; totals may mix different units."><circle className="admin-graph-hit" cx={xFor(stats.average)} cy={y} r="12" /><circle cx={xFor(stats.average)} cy={y} r="6" className="admin-box-average" /></GraphValueHelp>
         <text x={minX} y="158" textAnchor="middle">Min {stats.min}</text>
         <text x={xFor(stats.median)} y="158" textAnchor="middle">Median {stats.median.toFixed(1)}</text>
         <text x={maxX} y="158" textAnchor="middle">Max {stats.max}</text>
       </svg>
       <div className="admin-box-summary">
-        <span><b>{stats.q1.toFixed(1)}</b> Q1</span>
-        <span><b>{stats.q3.toFixed(1)}</b> Q3</span>
-        <span><b>{stats.average.toFixed(1)}</b> Avg</span>
+        <span><b>{stats.q1.toFixed(1)}</b> Q1<ValueHelp label="First quartile">The 25th percentile of player totals, interpolated between sorted values. Each player total sums their log values, with missing or zero values counted as one.</ValueHelp></span>
+        <span><b>{stats.q3.toFixed(1)}</b> Q3<ValueHelp label="Third quartile">The 75th percentile of player totals, interpolated between sorted values. These legacy totals may mix different measurement units.</ValueHelp></span>
+        <span><b>{stats.average.toFixed(1)}</b> Avg<ValueHelp label="Average player total">Sum of player log-value totals ÷ number of scoped players, rounded to one decimal. These totals may mix different log types and units.</ValueHelp></span>
       </div>
     </div>
   )
@@ -169,7 +173,7 @@ const TrainingInsights = ({ insights, loading }) => (
               <small>{insight.label}</small>
               <strong>{insight.title}</strong>
               <p>{insight.text}</p>
-              <b>{insight.value}</b>
+              <b>{insight.value}<ValueHelp label={insight.label}>{insight.label === 'Top performer' ? 'The largest player total: sum of that player’s performance-log values; a missing or zero value counts as one. Different log units may be combined.' : insight.label === 'Team strength' ? 'Largest sum of log values grouped by action type for positive results; missing or zero values count as one.' : insight.label === 'Training focus' ? 'Largest sum of log values grouped by action type for error results; missing or zero values count as one.' : 'Number of assignments not marked completed or cancelled. An empty status is treated as pending.'}</ValueHelp></b>
             </article>
           )
         })}
@@ -213,14 +217,14 @@ const PlayerImpactFigure = ({ players, loading }) => {
                     <strong>{player.name}</strong>
                     <small>{player.position || 'Player'} - rank #{index + 1}</small>
                   </div>
-                  <span>{moneylessNumber(player.total)}</span>
+                  <span>{moneylessNumber(player.total)}<ValueHelp label={`${player.name}: impact total`}>Sum of this player's seven displayed match-action categories. Each category sums matching log values; missing or zero values count as one.</ValueHelp></span>
                 </div>
-                <i><span style={{ width: `${width}%` }} /></i>
+                <i><GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${width}%` }} label={`${player.name}: ${moneylessNumber(player.total)}`} description={`Sum of this player's seven match-action categories = ${moneylessNumber(player.total)}. The bar scales this total against the largest player total (${moneylessNumber(maxTotal)}), with a minimum width of 4%. Missing or zero log values count as one.`} /></i>
                 <div className="admin-player-impact-metrics">
                   {metricEntries.map((metric) => (
                     <em key={metric.label}>
                       <small>{metric.label}</small>
-                      <strong>{moneylessNumber(metric.value)}</strong>
+                      <strong>{moneylessNumber(metric.value)}<ValueHelp label={`${player.name}: ${metric.label}`}>Sum of matching {metric.label.toLowerCase()} action log values for this player. Missing or zero values count as one.</ValueHelp></strong>
                     </em>
                   ))}
                 </div>
@@ -258,8 +262,8 @@ const PositionCoverageFigure = ({ rows, loading }) => {
               <article key={row.position} style={{ '--coverage-color': areaColors[index % areaColors.length] }}>
                 <span>{row.position}</span>
                 <div>
-                  <strong>{moneylessNumber(row.count)} players</strong>
-                  <i><b style={{ width: `${width}%` }} /></i>
+                  <strong>{moneylessNumber(row.count)} players<ValueHelp label={`${row.position} players`}>Count of players in the selected roster with this assigned position.</ValueHelp></strong>
+                  <i><GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${width}%` }} label={`${row.position}: ${row.count} players`} description={`Count of rostered players with this position = ${row.count}. Bar width = count ÷ largest position count (${maxCount}) × 100, with a minimum visible width of 8%.`}><b style={{ width: '100%' }} /></GraphHoverHelp></i>
                 </div>
               </article>
             )
@@ -290,7 +294,7 @@ const TrainingLoadFigure = ({ rows, loading }) => {
         <div className="admin-training-load-figure">
           <div className="admin-training-load-total">
             <strong>{moneylessNumber(total)}</strong>
-            <span>Assignments</span>
+            <span>Assignments <ValueHelp label="Training assignments">Total number of assignments in the selected scope across the displayed statuses.</ValueHelp></span>
           </div>
           <div className="admin-training-load-list">
             {rows.map((row, index) => {
@@ -300,8 +304,8 @@ const TrainingLoadFigure = ({ rows, loading }) => {
                 <article key={row.status} style={{ '--load-color': areaColors[index % areaColors.length] }}>
                   <span>{row.status}</span>
                   <strong>{moneylessNumber(row.count)}</strong>
-                  <i><b style={{ width: `${Math.max(6, percent)}%` }} /></i>
-                  <small>{percent}%</small>
+                  <i><GraphHoverHelp className="admin-graph-bar-target" style={{ width: `${Math.max(6, percent)}%` }} label={`${row.status}: ${row.count} assignments`} description={`${row.count} ÷ ${total} assignments × 100 = ${percent}%, rounded. Bars have a minimum visible width of 6%.`}><b style={{ width: '100%' }} /></GraphHoverHelp></i>
+                  <small>{percent}%<ValueHelp label={`${row.status} assignment share`}>{row.count} assignments ÷ {total} total assignments × 100 = {percent}%, rounded to a whole percent.</ValueHelp></small>
                 </article>
               )
             })}
@@ -635,11 +639,11 @@ const AdminDashboard = ({ currentPath = '#coach' }) => {
             <>
               <span>
                 <strong>{moneylessNumber(scopedTeams.length)}</strong>
-                <small>Teams</small>
+                <small>Teams <ValueHelp label="Teams">Count of teams in the selected scope.</ValueHelp></small>
               </span>
               <span>
                 <strong>{moneylessNumber(scopedTrainers.length)}</strong>
-                <small>Trainers</small>
+                <small>Trainers <ValueHelp label="Trainers">Count of trainers in the selected scope.</ValueHelp></small>
               </span>
             </>
           )}
@@ -654,15 +658,16 @@ const AdminDashboard = ({ currentPath = '#coach' }) => {
           Array.from({ length: 4 }).map((_, index) => <StatCardSkeleton key={`stat-card-skeleton-${index}`} />)
         ) : (
           <>
-            <StatCard icon={Shield} label="Teams" value={moneylessNumber(scopedTeams.length)} />
-            <StatCard icon={Users} label="Players" value={moneylessNumber(scopedPlayers.length)} tone="secondary" />
-            <StatCard icon={UserRound} label="Trainers" value={moneylessNumber(scopedTrainers.length)} tone="success" />
-            <StatCard icon={ClipboardCheck} label="Attendance Logs" value={moneylessNumber(scopedAttendance.length)} tone="success" />
+            <StatCard icon={Shield} label="Teams" value={moneylessNumber(scopedTeams.length)} explanation="Count of teams visible in the current account's scope." />
+            <StatCard icon={Users} label="Players" value={moneylessNumber(scopedPlayers.length)} tone="secondary" explanation="Count of players visible in the current account's scoped roster." />
+            <StatCard icon={UserRound} label="Trainers" value={moneylessNumber(scopedTrainers.length)} tone="success" explanation="Count of trainers visible in the current account's scope." />
+            <StatCard icon={ClipboardCheck} label="Attendance Logs" value={moneylessNumber(scopedAttendance.length)} tone="success" explanation="Count of attendance log records in the current account's scope; a player may have more than one log." />
           </>
         )}
       </div>
 
       <div className="admin-grid">
+        {showDetailedDashboardCharts && <>
         <AdminCard className="admin-chart-card admin-analytics-card admin-dashboard-card admin-dashboard-chart-card">
           <div className="admin-card-header">
             <div>
@@ -706,9 +711,10 @@ const AdminDashboard = ({ currentPath = '#coach' }) => {
           )}
         </AdminCard>
 
+        </>}
         <PlayerImpactFigure players={topPlayers} loading={state.loading} />
 
-        <PositionCoverageFigure rows={positionCoverageRows} loading={state.loading} />
+        {showDetailedDashboardCharts && <PositionCoverageFigure rows={positionCoverageRows} loading={state.loading} />}
 
         <TrainingLoadFigure rows={assignmentStatusRows} loading={state.loading} />
 

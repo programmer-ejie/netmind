@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isRunningInExpoGo } from 'expo';
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { io } from 'socket.io-client/dist/socket.io.js';
 
@@ -18,8 +18,14 @@ export const NOTIFICATION_UNREAD_COUNT_EVENT = 'netmind:notification-unread-coun
 const REALTIME_NOTIFICATION_CHANNEL_ID = 'realtime-notifications';
 let notificationHandlerConfigured = false;
 
-function configureNotificationSoundHandler() {
-  if (notificationHandlerConfigured || Platform.OS === 'web') return;
+async function loadNativeNotifications() {
+  // Importing the package's entry point also initializes push registration.
+  if (Platform.OS === 'web' || isRunningInExpoGo()) return null;
+  return import('expo-notifications');
+}
+
+function configureNotificationSoundHandler(Notifications: typeof import('expo-notifications')) {
+  if (notificationHandlerConfigured) return;
   notificationHandlerConfigured = true;
 
   Notifications.setNotificationHandler({
@@ -55,8 +61,10 @@ export async function markAllRead() {
 }
 
 export async function registerForPushNotifications() {
-  if (!Device.isDevice && Platform.OS !== 'web') return;
-  configureNotificationSoundHandler();
+  if (!Device.isDevice || Platform.OS === 'web') return;
+  const Notifications = await loadNativeNotifications();
+  if (!Notifications) return;
+  configureNotificationSoundHandler(Notifications);
 
   const existing = await Notifications.getPermissionsAsync();
   const permission = existing.status === 'granted'
@@ -84,8 +92,9 @@ export async function registerForPushNotifications() {
 }
 
 export async function playRealtimeNotificationSound(notification: NetmindNotification) {
-  if (Platform.OS === 'web') return;
-  configureNotificationSoundHandler();
+  const Notifications = await loadNativeNotifications();
+  if (!Notifications) return;
+  configureNotificationSoundHandler(Notifications);
 
   const permission = await Notifications.getPermissionsAsync().catch(() => null);
   if (permission?.status !== 'granted') return;

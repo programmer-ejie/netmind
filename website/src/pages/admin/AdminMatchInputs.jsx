@@ -4,6 +4,7 @@ import AdminLayout, {
   AdminButton,
   AdminCard,
   EmptyState,
+  ValueHelp,
   formatDate,
   getName,
   initials,
@@ -118,6 +119,7 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
   const [statLogIdsByMatch, setStatLogIdsByMatch] = useState({})
   const [selectedPlayer, setSelectedPlayer] = useState(null)
   const [savingStat, setSavingStat] = useState('')
+  const [statDrafts, setStatDrafts] = useState({})
   const [scoreOpen, setScoreOpen] = useState(false)
   const [scoreConfirmOpen, setScoreConfirmOpen] = useState(false)
   const [scoreForm, setScoreForm] = useState({ team_score: '', opponent_score: '' })
@@ -243,7 +245,7 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
   }, [teamRosters, visibleRosterTeams])
 
   const increaseStat = async (stat) => {
-    if (!selectedPlayer) return
+    if (!selectedPlayer || savingStat || statDrafts[stat.label] !== undefined) return
     const statLabel = stat.label
     const playerId = String(selectedPlayer.player_id)
 
@@ -300,13 +302,14 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
   }
 
   const decreaseStat = async (statLabel) => {
-    if (!selectedPlayer) return
+    if (!selectedPlayer || savingStat || statDrafts[statLabel] !== undefined) return
     const playerId = String(selectedPlayer.player_id)
     const currentValue = Number(statsByMatch[matchId]?.[playerId]?.[statLabel] || 0)
     const logIds = statLogIdsByMatch[matchId]?.[playerId]?.[statLabel] || []
     const logId = logIds[logIds.length - 1]
 
     if (!currentValue || !logId) return
+    if (currentValue !== logIds.length) { setError('This count contains aggregated records and cannot be reduced using this control.'); return }
 
     setStatsByMatch((current) => {
       const value = Number(current[matchId]?.[playerId]?.[statLabel] || 0)
@@ -349,6 +352,45 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
         },
       }))
     } finally {
+      setSavingStat('')
+    }
+  }
+
+  const saveStatCount = async (stat) => {
+    const draft = statDrafts[stat.label]
+    if (draft === undefined || !selectedPlayer || savingStat) return
+    const playerId = String(selectedPlayer.player_id)
+    const target = Number(draft)
+    const current = Number(statsByMatch[matchId]?.[playerId]?.[stat.label] || 0)
+    if (!/^[0-9]+$/.test(draft) || !Number.isSafeInteger(target) || target > 1000) {
+      setError('Enter a whole number between 0 and 1000.')
+      setStatDrafts((values) => { const next = { ...values }; delete next[stat.label]; return next })
+      return
+    }
+    setSavingStat(`${playerId}:${stat.label}`)
+    setError('')
+    const ids = [...(statLogIdsByMatch[matchId]?.[playerId]?.[stat.label] || [])]
+    let value = current
+    try {
+      if (target < current && current !== ids.length) throw new Error('This count contains aggregated records and cannot be reduced using this control.')
+      while (value < target) {
+        const log = await apiRequest(`/players/${playerId}/performance-logs`, {
+          method: 'POST', body: { session_type: 'match', match_id: matchId, match_number: selectedMatchNumber || 1, season_id: match?.season_id || null, action_type: stat.action_type, result: stat.result, value: 1 },
+        })
+        ids.push(log.id)
+        value += 1
+      }
+      while (value > target && ids.length) {
+        await deleteResource('performance-logs', ids[ids.length - 1])
+        ids.pop()
+        value -= 1
+      }
+      if (value !== target) throw new Error('The saved records could not be adjusted to that count.')
+    } catch (err) { setError(err.message) }
+    finally {
+      setStatsByMatch((state) => ({ ...state, [matchId]: { ...state[matchId], [playerId]: { ...state[matchId]?.[playerId], [stat.label]: value } } }))
+      setStatLogIdsByMatch((state) => ({ ...state, [matchId]: { ...state[matchId], [playerId]: { ...state[matchId]?.[playerId], [stat.label]: ids } } }))
+      setStatDrafts((state) => { const next = { ...state }; delete next[stat.label]; return next })
       setSavingStat('')
     }
   }
@@ -561,7 +603,7 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
       )}
 
       {selectedPlayer && (
-        <div className="admin-offcanvas-backdrop" role="presentation" onMouseDown={() => setSelectedPlayer(null)}>
+        <div className="admin-offcanvas-backdrop" role="presentation" onMouseDown={() => { if (!savingStat) { setStatDrafts({}); setSelectedPlayer(null) } }}>
           <aside
             className="admin-offcanvas admin-player-input-offcanvas"
             aria-label="Player input counters"
@@ -576,7 +618,8 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
               <button
                 type="button"
                 className="admin-modal-close"
-                onClick={() => setSelectedPlayer(null)}
+                onClick={() => { setStatDrafts({}); setSelectedPlayer(null) }}
+                disabled={Boolean(savingStat)}
                 aria-label="Close player inputs"
               >
                 <X size={18} />
@@ -585,20 +628,20 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
 
             <div className="admin-password-tip">
               <Swords size={18} />
-              <p>Click plus to add one count for this player only.</p>
+              <p>Enter a count or use the plus and minus buttons for this player.</p>
             </div>
 
             <div className="admin-stat-input-list">
               {matchStatInputs.map((item) => (
                 <div className="admin-stat-input-row" key={item.id}>
                   <div>
-                    <strong>{item.label}</strong>
+                    <strong>{item.label} <ValueHelp label={`${item.label} count`}>{item.description}. Count is the sum of matching saved action values for this player and set; a missing value counts as one. The plus and minus buttons add or remove an input.</ValueHelp></strong>
                     <p>{item.description}</p>
                   </div>
                   <AdminButton
                     type="button"
                     variant="secondary"
-                    disabled={savingStat === `${selectedPlayer.player_id}:${item.label}`}
+                    disabled={Boolean(savingStat)}
                     onClick={() => decreaseStat(item.label)}
                     aria-label={`Decrease ${item.label}`}
                   >
@@ -608,13 +651,18 @@ const AdminMatchInputs = ({ matchId, matchNumber, currentPath = `#coach/matches/
                     className="admin-input"
                     type="number"
                     min="0"
-                    readOnly
-                    value={selectedPlayerStats[item.label] || 0}
+                    step="1"
+                    max="1000"
+                    disabled={Boolean(savingStat)}
+                    value={statDrafts[item.label] ?? selectedPlayerStats[item.label] ?? 0}
+                    onChange={(event) => setStatDrafts((current) => ({ ...current, [item.label]: event.target.value }))}
+                    onBlur={() => saveStatCount(item)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
                     aria-label={`${item.label} count`}
                   />
                   <AdminButton
                     type="button"
-                    disabled={savingStat === `${selectedPlayer.player_id}:${item.label}`}
+                    disabled={Boolean(savingStat)}
                     onClick={() => increaseStat(item)}
                     aria-label={`Increase ${item.label}`}
                   >

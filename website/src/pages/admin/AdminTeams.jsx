@@ -9,6 +9,7 @@ import AdminLayout, {
   AdminSelect,
   EmptyState,
   TableSkeletonRows,
+  ValueHelp,
   formatDate,
 } from './AdminLayout'
 import { API_BASE, apiRequest, createResource, deleteResource, listResource, readSavedUser, updateResource } from '../../lib/api'
@@ -247,9 +248,9 @@ const AdminTeams = ({ currentPath = '#coach/teams' }) => {
           <table className="admin-native-table">
             <thead>
               <tr>
-                <th>Team</th>
-                <th>Trainer</th>
-                <th>Created</th>
+                <th>Team <ValueHelp label="Team">The team name and saved team details.</ValueHelp></th>
+                <th>Trainer <ValueHelp label="Assigned trainers">Trainer accounts linked to this team.</ValueHelp></th>
+                <th>Created <ValueHelp label="Team creation date">The creation date stored for this team.</ValueHelp></th>
                 <th>Actions</th>
               </tr>
             </thead>

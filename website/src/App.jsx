@@ -21,6 +21,7 @@ import AdminNotifications from './pages/admin/AdminNotifications'
 import AdminAttendance from './pages/admin/AdminAttendance'
 import AdminAttendanceCheck from './pages/admin/AdminAttendanceCheck'
 import AdminPlayers from './pages/admin/AdminPlayers'
+import AdminPerformanceRecords from './pages/admin/AdminPerformanceRecords'
 import AdminProfile from './pages/admin/AdminProfile'
 import AdminSettings from './pages/admin/AdminSettings'
 import AdminTeamDetails from './pages/admin/AdminTeamDetails'
@@ -83,6 +84,7 @@ const getAdminRedirect = (route, currentUser) => {
     'attendance',
     'wellness',
     'analytics',
+    'performance-records',
     'notifications',
     'settings',
   ].includes(route.page)) {
@@ -242,6 +244,7 @@ function App() {
       attendance: AdminAttendance,
       wellness: AdminWellness,
       analytics: AdminAnalytics,
+      'performance-records': AdminPerformanceRecords,
       comparison: AdminComparison,
       notifications: AdminNotifications,
       settings: AdminSettings,

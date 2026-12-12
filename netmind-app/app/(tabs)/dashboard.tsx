@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card, ListRow, MetricCard, PrimaryButton, Screen, SectionTitle } from '@/components/netmind-ui';
-import { currentPlayer, palette, strengths } from '@/constants/netmind';
+import { currentPlayer, palette } from '@/constants/netmind';
 import { useNetmindTheme } from '@/contexts/netmind-theme';
 import {
   getPlayerSummary,
@@ -20,7 +20,7 @@ type RadarItem = { label: string; value: number };
 type WaterfallItem = { label: string; value: number; type: 'base' | 'gain' | 'loss' };
 type DashboardTab = 'performance' | 'analytics' | 'stats';
 type MeasurementType = 'jump' | 'spike' | 'heart';
-type TrendMetric = 'highest_jump' | 'strongest_spike' | 'avg_heart_rate';
+type TrendMetric = 'highest_jump' | 'speed' | 'avg_heart_rate';
 type MeasurementEntry = {
   id?: number | string;
   date: string;
@@ -44,8 +44,8 @@ const trendMetrics: {
   unit: string;
   tone: string;
 }[] = [
-  { key: 'highest_jump', label: 'Jump height', shortLabel: 'Jump', unit: 'in', tone: palette.gold },
-  { key: 'strongest_spike', label: 'Spike speed', shortLabel: 'Spike', unit: 'km/h', tone: palette.coral },
+  { key: 'highest_jump', label: 'Jump height', shortLabel: 'Jump', unit: 'ft', tone: palette.gold },
+  { key: 'speed', label: 'Speed', shortLabel: 'Speed', unit: 'km/h', tone: palette.coral },
   { key: 'avg_heart_rate', label: 'Heart rate', shortLabel: 'Heart', unit: 'bpm', tone: palette.court },
 ];
 
@@ -99,7 +99,8 @@ export default function DashboardScreen() {
   );
 
   const analytics = useMemo(() => buildDashboardAnalytics(summary), [summary]);
-  const performanceAnalysis = useMemo(() => buildPlayerAnalysis(performanceLogs), [performanceLogs]);
+  const trainerLogs = useMemo(() => performanceLogs.filter(isTrainerMeasurement), [performanceLogs]);
+  const performanceAnalysis = useMemo(() => buildPlayerAnalysis(trainerLogs), [trainerLogs]);
   const profile = summary?.player || player;
   const subtitle = profile
     ? `${profile.name} - ${profile.position || profile.role || currentPlayer.role}`
@@ -145,12 +146,18 @@ export default function DashboardScreen() {
         />
       </View>
 
-      {activeTab === 'performance' ? (
+      {!loading && !message && trainerLogs.some((log) => String(log.notes || '').includes('Sample data (synthetic')) && (
+        <Text style={[styles.statsCaption, { color: colors.muted }]}>Some trainer performance records shown are synthetic sample data.</Text>
+      )}
+
+      {!loading && !message && (activeTab === 'performance' ? (
         <>
           <View style={styles.metrics}>
-            {analytics.stats.map((stat) => (
-              <MetricCard key={stat.label} {...stat} />
-            ))}
+            {trendMetrics.map((metric) => {
+              const entry = latestEntryFor(performanceAnalysis.entries, metric.key);
+              const value = entry && metric.key === 'highest_jump' ? entry.value / 12 : entry?.value;
+              return <MetricCard key={metric.key} label={metric.label} value={value != null ? `${formatNumber(value)} ${metric.unit}` : '--'} delta={entry ? entry.date : 'Trainer input needed'} tone={metric.tone} />;
+            })}
           </View>
 
           <View style={styles.actions}>
@@ -167,15 +174,15 @@ export default function DashboardScreen() {
             />
           </View>
 
-          <PerformanceAnalysisCard playerName={profile?.name || currentPlayer.name} analysis={performanceAnalysis} />
+          <SectionTitle>Trainer performance records</SectionTitle>
+          <SkillRatingsCard logs={trainerLogs} />
+          <SectionTitle>Record history</SectionTitle>
+          <TrainerRecordHistory logs={trainerLogs} />
         </>
       ) : activeTab === 'analytics' ? (
         <>
           <SectionTitle>Analytics</SectionTitle>
-          <View style={styles.analyticsGrid}>
-            <RadarCard profile={analytics.radarProfile} score={analytics.profileScore} />
-            <WaterfallCard factors={analytics.waterfallFactors} />
-          </View>
+          <SkillRatingsCard logs={trainerLogs} />
 
           <SectionTitle>Recent activity</SectionTitle>
           <Card>
@@ -202,9 +209,10 @@ export default function DashboardScreen() {
           activeMetric={activeTrendMetric}
           age={profile?.age}
           entries={performanceAnalysis.entries}
+          logs={trainerLogs}
           onMetricChange={setActiveTrendMetric}
         />
-      )}
+      ))}
     </Screen>
   );
 }
@@ -250,7 +258,7 @@ function PerformanceAnalysisCard({ playerName, analysis }: { playerName: string;
               <Text style={[styles.analysisKicker, { color: colors.court }]}>Collecting baseline</Text>
               <Text style={[styles.analysisTitle, { color: colors.ink }]}>{playerName}</Text>
               <Text style={[styles.analysisText, { color: colors.muted }]}>
-                {Math.max(0, 5 - analysis.entries.length)} more measurement entries needed before suggestions appear.
+                {analysis.entries.length === 0 ? 'Your trainer needs to add performance measurements before analysis is available.' : `Your trainer needs to add ${Math.max(0, 5 - analysis.entries.length)} more measurements before suggestions appear.`}
               </Text>
             </View>
           </View>
@@ -543,42 +551,111 @@ function WaterfallCard({ factors }: { factors: WaterfallItem[] }) {
   );
 }
 
+const trainerRecordLabels: Record<string, { label: string; unit?: string; rating?: boolean }> = {
+  highest_jump: { label: 'Jump', unit: 'ft' },
+  avg_heart_rate: { label: 'Heart rate', unit: 'bpm' },
+  speed: { label: 'Speed', unit: 'km/h' },
+  strongest_spike: { label: 'Spike speed', unit: 'km/h' },
+  spike_rating: { label: 'Spike', rating: true },
+  receive_rating: { label: 'Receiving', rating: true },
+  block_rating: { label: 'Blocking', rating: true },
+  serve_rating: { label: 'Serve', rating: true },
+};
+
+function TrainerRecordHistory({ logs }: { logs: PerformanceLog[] }) {
+  const { colors } = useNetmindTheme();
+  const [showAll, setShowAll] = useState(false);
+  const records = logs.filter((log) => trainerRecordLabels[getLogMetric(log)] && log.value != null && Number.isFinite(Number(log.value)))
+    .sort((a, b) => getLogDate(b).localeCompare(getLogDate(a)) || Number(b.id) - Number(a.id));
+  const visible = showAll ? records : records.slice(0, 10);
+
+  return <Card style={styles.trainerRatingsCard}>
+    {!records.length ? <Text style={[styles.analysisText, { color: colors.muted }]}>Your trainer needs to add performance records before they appear here.</Text> : visible.map((log) => {
+      const metric = getLogMetric(log);
+      const config = trainerRecordLabels[metric];
+      const value = Number(log.value);
+      return <View key={log.id} style={[styles.trainerRecordRow, { borderBottomColor: colors.line }]}>
+        <View style={styles.trainerRecordDetails}>
+          <Text style={[styles.trainerRecordLabel, { color: colors.ink }]}>{config.label}</Text>
+          <Text style={[styles.statsCaption, { color: colors.muted }]}>{getLogDate(log)} · {log.session_type}{String(log.notes || '').includes('Sample data (synthetic') ? ' · Sample data' : ''}</Text>
+        </View>
+        {config.rating ? <View style={styles.trainerRatingStars} accessibilityLabel={`${value} out of 5 stars`}>
+          {[1, 2, 3, 4, 5].map((star) => <MaterialIcons key={star} name={star <= value ? 'star' : 'star-border'} size={20} color={palette.gold} />)}
+        </View> : <Text style={[styles.trainerRecordLabel, { color: colors.ink }]}>{formatNumber(metric === 'highest_jump' ? value / 12 : value)} {config.unit}</Text>}
+      </View>;
+    })}
+    {records.length > 10 && <Pressable accessibilityRole="button" onPress={() => setShowAll((current) => !current)}><Text style={[styles.trainerRecordMore, { color: colors.court }]}>{showAll ? 'Show fewer records' : `Show all ${records.length} records`}</Text></Pressable>}
+  </Card>;
+}
+
+function SkillRatingsCard({ logs }: { logs: PerformanceLog[] }) {
+  const { colors } = useNetmindTheme();
+  const ratings = [
+    { metric: 'spike_rating', label: 'Spike' },
+    { metric: 'receive_rating', label: 'Receiving' },
+    { metric: 'block_rating', label: 'Blocking' },
+    { metric: 'serve_rating', label: 'Serve' },
+  ].map((item) => {
+    const matching = logs.filter((log) => getLogMetric(log) === item.metric && log.value != null && Number(log.value) >= 1 && Number(log.value) <= 5)
+      .sort((a, b) => getLogDate(a).localeCompare(getLogDate(b)) || Number(a.id) - Number(b.id));
+    return { ...item, logs: matching, average: matching.length ? matching.reduce((sum, log) => sum + Number(log.value), 0) / matching.length : null };
+  });
+
+  return <Card style={styles.trainerRatingsCard}>
+    <Text style={[styles.trainerRatingsTitle, { color: colors.ink }]}>Average skill ratings</Text>
+    {!ratings.some((item) => item.average !== null) ? <Text style={[styles.analysisText, { color: colors.muted }]}>Your trainer needs to add skill ratings before they appear here.</Text> : ratings.map((item) => (
+      <View key={item.metric} style={styles.trainerRatingRow}>
+        <View><Text style={[styles.analysisText, { color: colors.ink }]}>{item.label}</Text>{item.average !== null && <Text style={[styles.statsCaption, { color: colors.muted }]}>{item.logs.length} {item.logs.length === 1 ? 'rating' : 'ratings'} · {getLogDate(item.logs[0])} to {getLogDate(item.logs[item.logs.length - 1])}</Text>}</View>
+        {item.average !== null ? <View>
+          <View style={styles.trainerRatingStars} accessibilityLabel={`${item.average.toFixed(1)} out of 5 stars on average`}>
+            {[1, 2, 3, 4, 5].map((star) => <MaterialIcons key={star} name={star <= Math.round(item.average! * 2) / 2 ? 'star' : star - 0.5 <= Math.round(item.average! * 2) / 2 ? 'star-half' : 'star-border'} size={20} color={palette.gold} />)}
+          </View>
+          <Text style={[styles.statsCaption, { color: colors.muted, textAlign: 'right' }]}>{item.average.toFixed(1)} / 5</Text>
+        </View> : <Text style={[styles.statsCaption, { color: colors.muted }]}>Not rated</Text>}
+      </View>
+    ))}
+  </Card>;
+}
+
 function StatsDashboardTab({
   activeMetric,
   age,
   entries,
+  logs,
   onMetricChange,
 }: {
   activeMetric: TrendMetric;
   age?: number | string | null;
   entries: MeasurementEntry[];
+  logs: PerformanceLog[];
   onMetricChange: (metric: TrendMetric) => void;
 }) {
   const { colors } = useNetmindTheme();
   const activeConfig = trendMetrics.find((item) => item.key === activeMetric) || trendMetrics[0];
-  const activeSeries = entries.filter((entry) => entry.metric === activeMetric).slice(-8);
+  const activeSeries = entries.filter((entry) => entry.metric === activeMetric).slice(-8).map((entry) => activeMetric === 'highest_jump' ? { ...entry, value: entry.value / 12 } : entry);
   const trendSummary = buildTrendSummary(activeSeries, activeMetric, activeConfig.unit, age);
   const latestJump = latestEntryFor(entries, 'highest_jump');
-  const latestSpike = latestEntryFor(entries, 'strongest_spike');
+  const latestSpeed = latestEntryFor(entries, 'speed');
 
   return (
     <>
       <View style={styles.metrics}>
         <MetricCard
           label="Latest jump"
-          value={latestJump ? `${formatNumber(latestJump.value)}in` : '--'}
-          delta={latestJump ? latestJump.date : 'No jump logs'}
+          value={latestJump ? `${formatNumber(latestJump.value / 12)} ft` : '--'}
+          delta={latestJump ? latestJump.date : 'Trainer input needed'}
           tone={palette.gold}
         />
         <MetricCard
-          label="Latest spike"
-          value={latestSpike ? `${formatNumber(latestSpike.value)}km/h` : '--'}
-          delta={latestSpike ? latestSpike.date : 'No spike logs'}
+          label="Latest speed"
+          value={latestSpeed ? `${formatNumber(latestSpeed.value)} km/h` : '--'}
+          delta={latestSpeed ? latestSpeed.date : 'Trainer input needed'}
           tone={palette.coral}
         />
       </View>
 
       <SectionTitle>Performance trends</SectionTitle>
+      {logs.some((log) => String(log.notes || '').includes('Sample data (synthetic')) && <Text style={[styles.statsCaption, { color: colors.muted }]}>Sample data is included in these records.</Text>}
       <Card style={styles.statsTrendCard}>
         <View style={[styles.statsSegmentedControl, { backgroundColor: colors.wash, borderColor: colors.line }]}>
           {trendMetrics.map((item) => {
@@ -614,10 +691,8 @@ function StatsDashboardTab({
         <Text style={[styles.statsCaption, { color: colors.muted }]}>{trendSummary.detail}</Text>
       </Card>
 
-      <SectionTitle>Strengths</SectionTitle>
-      <Card style={styles.statsStrengthRadarCard}>
-        <StrengthRadarChart items={strengths} />
-      </Card>
+      <SectionTitle>Skill ratings</SectionTitle>
+      <SkillRatingsCard logs={logs} />
     </>
   );
 }
@@ -644,7 +719,7 @@ function LineTrendChart({ color, entries, unit }: { color: string; entries: Meas
       <View style={[styles.statsEmptyChart, { backgroundColor: colors.wash, borderColor: colors.line }]}>
         <MaterialIcons name="show-chart" size={28} color={colors.court} />
         <Text style={[styles.statsEmptyChartText, { color: colors.muted }]}>
-          Log at least two readings to draw a visible trend.
+          {entries.length === 0 ? 'Your trainer needs to add measurements for this metric.' : 'Your trainer needs to add one more reading to show a trend.'}
         </Text>
       </View>
     );
@@ -821,6 +896,11 @@ function getLogMetric(log: PerformanceLog) {
   return String(log.notes || '').match(/metric:\s*([a-z_]+)/i)?.[1] || '';
 }
 
+function isTrainerMeasurement(log: PerformanceLog) {
+  const notes = String(log.notes || '');
+  return notes.startsWith('Performance record\n') || notes.startsWith('Trainer attendance input\n') || notes.startsWith('Sample data (synthetic; not measured)\n');
+}
+
 function getLogDate(log: PerformanceLog) {
   return (
     String(log.notes || '').match(/session_date:\s*([0-9-]+)/i)?.[1]
@@ -838,7 +918,7 @@ function extractMeasurementEntries(logs: PerformanceLog[] = []): MeasurementEntr
       const type: MeasurementType | '' =
         metric === 'highest_jump' || metric === 'total_jumps'
           ? 'jump'
-          : metric === 'strongest_spike' || metric === 'total_spikes'
+          : metric === 'strongest_spike' || metric === 'speed' || metric === 'total_spikes'
             ? 'spike'
             : metric === 'avg_heart_rate'
               ? 'heart'
@@ -1219,46 +1299,18 @@ function buildTrendSummary(entries: MeasurementEntry[], metric: TrendMetric, uni
   const previous = entries.at(-2);
 
   if (metric === 'avg_heart_rate') {
-    if (!latest) {
-      return {
-        color: palette.court,
-        detail: 'Log heart rate after training to classify workload as low, normal, or high.',
-        icon: 'trending-flat' as const,
-        label: 'Collecting',
-      };
-    }
-    const heartRateRange = getPostTrainingHeartRateRange(age);
-
-    if (latest.value < heartRateRange.low) {
-      return {
-        color: palette.gold,
-        detail: `Latest heart rate is ${formatNumber(latest.value)} ${unit}, below the expected post-training range of ${heartRateRange.label}. This may indicate a light or recovery session.`,
-        icon: 'favorite-border' as const,
-        label: 'Low',
-      };
-    }
-
-    if (latest.value <= heartRateRange.high) {
-      return {
-        color: palette.court,
-        detail: `Latest heart rate is ${formatNumber(latest.value)} ${unit}, within the expected post-training range of ${heartRateRange.label}.`,
-        icon: 'favorite' as const,
-        label: 'Normal',
-      };
-    }
-
     return {
-      color: palette.coral,
-      detail: `Latest heart rate is ${formatNumber(latest.value)} ${unit}, above the expected post-training range of ${heartRateRange.label}. Review fatigue, recovery, and rest periods before heavy drills.`,
-      icon: 'warning-amber' as const,
-      label: 'High',
+      color: palette.court,
+      detail: latest ? `Latest recorded heart rate: ${formatNumber(latest.value)} ${unit}.` : 'Your trainer needs to add a heart-rate measurement.',
+      icon: 'favorite-border' as const,
+      label: latest ? 'Latest' : 'Collecting',
     };
   }
 
   if (!latest || !previous) {
     return {
       color: palette.court,
-      detail: 'More readings are needed before the app can compare recent performance.',
+      detail: 'Your trainer needs to add more readings before recent values can be compared.',
       icon: 'trending-flat' as const,
       label: 'Collecting',
     };
@@ -1270,7 +1322,7 @@ function buildTrendSummary(entries: MeasurementEntry[], metric: TrendMetric, uni
   if (change > 0) {
     return {
       color: palette.court,
-      detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'spike speed'} improved by ${formattedChange} compared with the previous log.`,
+      detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'speed'} increased by ${formattedChange} compared with the previous log.`,
       icon: 'trending-up' as const,
       label: 'Improving',
     };
@@ -1279,7 +1331,7 @@ function buildTrendSummary(entries: MeasurementEntry[], metric: TrendMetric, uni
   if (change < 0) {
     return {
       color: palette.coral,
-      detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'spike speed'} dropped by ${formatNumber(Math.abs(change))} ${unit} compared with the previous log.`,
+      detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'speed'} decreased by ${formatNumber(Math.abs(change))} ${unit} compared with the previous log.`,
       icon: 'trending-down' as const,
       label: 'Needs review',
     };
@@ -1287,7 +1339,7 @@ function buildTrendSummary(entries: MeasurementEntry[], metric: TrendMetric, uni
 
   return {
     color: palette.gold,
-    detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'spike speed'} stayed steady at ${formatNumber(latest.value)} ${unit}.`,
+    detail: `Latest ${metric === 'highest_jump' ? 'jump height' : 'speed'} stayed steady at ${formatNumber(latest.value)} ${unit}.`,
     icon: 'trending-flat' as const,
     label: 'Stable',
   };
@@ -1362,6 +1414,14 @@ function shortStrengthLabel(label: string) {
 }
 
 const styles = StyleSheet.create({
+  trainerRatingsCard: { gap: 14 },
+  trainerRatingsTitle: { fontSize: 16, fontWeight: '700' },
+  trainerRatingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  trainerRatingStars: { flexDirection: 'row' },
+  trainerRecordRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderBottomWidth: 1, paddingBottom: 12 },
+  trainerRecordDetails: { flex: 1, gap: 3 },
+  trainerRecordLabel: { fontSize: 14, fontWeight: '700' },
+  trainerRecordMore: { fontSize: 14, fontWeight: '700', textAlign: 'center', padding: 8 },
   notice: {
     borderRadius: 8,
     borderWidth: 1,

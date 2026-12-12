@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Moon, Zap } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Moon, Trash2, Zap } from 'lucide-react'
 import AdminLayout, {
+  AdminButton,
   AdminCard,
   AdminSelect,
   EmptyState,
+  GraphValueHelp,
   ListSkeleton,
   StatCardSkeleton,
   StatusBadge,
   TableSkeletonRows,
+  ValueHelp,
   formatDate,
   getName,
 } from './AdminLayout'
-import { listResource, readSavedUser } from '../../lib/api'
+import { deleteResource, listResource, readSavedUser } from '../../lib/api'
 import { toLocalDateKey } from '../../lib/dateKeys'
 
 const average = (rows, key) => {
@@ -53,10 +56,10 @@ const riskTone = (level) => {
   return 'success'
 }
 
-const WellnessMetric = ({ icon: Icon, label, value, detail, tone = 'primary' }) => (
+const WellnessMetric = ({ icon: Icon, label, value, detail, explanation, tone = 'primary' }) => (
   <AdminCard className={`admin-wellness-metric ${tone}`}>
     <span className="admin-wellness-metric-icon"><Icon size={20} /></span>
-    <span>{label}</span>
+    <span>{label}<ValueHelp label={label}>{explanation}</ValueHelp></span>
     <strong>{value}</strong>
     <small>{detail}</small>
   </AdminCard>
@@ -95,13 +98,13 @@ const WellnessTrend = ({ logs }) => {
         </div>
         {latest && (
           <div className="admin-wellness-chart-kpis">
-            <span><small>RPE</small><strong>{latest.rpe || '-'}</strong></span>
-            <span><small>Fatigue</small><strong>{latest.fatigue || '-'}</strong></span>
+            <span><small>RPE <ValueHelp label="Latest RPE">RPE from the latest displayed wellness check-in, ordered by record creation time. A zero or missing value is displayed as a dash.</ValueHelp></small><strong>{latest.rpe || '-'}</strong></span>
+            <span><small>Fatigue <ValueHelp label="Latest fatigue">Fatigue from the latest displayed wellness check-in, ordered by record creation time. A zero or missing value is displayed as a dash.</ValueHelp></small><strong>{latest.fatigue || '-'}</strong></span>
           </div>
         )}
       </div>
       <div className="admin-wellness-trend">
-        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Recent wellness trend chart">
+        <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Recent wellness trend chart">
           <defs>
             <linearGradient id="wellnessRpeBar" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0%" stopColor="#32d9ea" />
@@ -127,26 +130,25 @@ const WellnessTrend = ({ logs }) => {
           ))}
           {points.map((point, index) => (
             <g key={point.id}>
-              <rect
+              <GraphValueHelp label={`${point.label}: RPE ${point.rpe || 'not available'}`} description="One reported exertion value from a player check-in; this bar is not an average. The chart uses a 0–10 visual scale and caps the bar height at 10."><rect
                 className="admin-wellness-bar rpe"
                 x={xFor(index) - barWidth - 2}
                 y={yFor(point.rpe)}
                 width={barWidth}
                 height={Math.max(2, chartBottom - yFor(point.rpe))}
                 rx="4"
-              />
-              <rect
+              /></GraphValueHelp>
+              <GraphValueHelp label={`${point.label}: Fatigue ${point.fatigue || 'not available'}`} description="One fatigue value from a player check-in; this bar is not an average. The chart uses a 0–10 visual scale and caps the bar height at 10."><rect
                 className="admin-wellness-bar fatigue"
                 x={xFor(index) + 2}
                 y={yFor(point.fatigue)}
                 width={barWidth}
                 height={Math.max(2, chartBottom - yFor(point.fatigue))}
                 rx="4"
-              />
+              /></GraphValueHelp>
               <text className="admin-wellness-bar-label rpe-label" x={xFor(index) - barWidth / 2 - 2} y={yFor(point.rpe) - 7}>{point.rpe || ''}</text>
               <text className="admin-wellness-bar-label fatigue-label" x={xFor(index) + barWidth / 2 + 2} y={yFor(point.fatigue) - 7}>{point.fatigue || ''}</text>
               <text className="admin-wellness-date-label" x={xFor(index)} y={height - 7}>{point.label.replace(/,\s*\d{4}$/, '')}</text>
-              <title>{`${point.label}: RPE ${point.rpe || '-'}, fatigue ${point.fatigue || '-'}`}</title>
             </g>
           ))}
           <line className="admin-wellness-axis" x1={leftPadding} x2={width - rightPadding} y1={chartBottom} y2={chartBottom} />
@@ -172,6 +174,10 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
   const [checkinsPage, setCheckinsPage] = useState(1)
   const [injuriesPage, setInjuriesPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [selectedInjuries, setSelectedInjuries] = useState([])
+  const [deleting, setDeleting] = useState(false)
+  const deletingRef = useRef(false)
+  const selectAllRef = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -263,6 +269,35 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
     return injuries.slice(start, start + WELLNESS_ROWS_PER_PAGE)
   }, [injuries, injuriesPage])
 
+  const allInjuriesSelected = injuries.length > 0 && injuries.every((injury) => selectedInjuries.includes(String(injury.id)))
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedInjuries.length > 0 && !allInjuriesSelected
+  }, [selectedInjuries, allInjuriesSelected])
+
+  const deleteSelectedInjuries = async () => {
+    if (deletingRef.current || !selectedInjuries.length || !window.confirm(`Permanently delete ${selectedInjuries.length} selected injury report(s)? This cannot be undone.`)) return
+    deletingRef.current = true
+    setDeleting(true)
+    setError('')
+    const deleted = []
+    const failed = []
+    for (const id of selectedInjuries) {
+      try { await deleteResource('injury-logs', id); deleted.push(id) }
+      catch (err) { failed.push(err.message) }
+    }
+    const deletedIds = new Set(deleted)
+    const remaining = injuries.filter((injury) => !deletedIds.has(String(injury.id)))
+    setInjuries(remaining)
+    setLogs((current) => current.map((log) => ({
+      ...log,
+      injury: remaining.find((injury) => String(injury.player_id) === String(log.player_id) && dateKey(injury.occurred_at || injury.created_at) === dateKey(log.checkin_date)) || null,
+    })))
+    setSelectedInjuries((current) => current.filter((id) => !deletedIds.has(id)))
+    if (failed.length) setError(`${failed.length} injury report(s) could not be deleted. ${failed[0]}`)
+    deletingRef.current = false
+    setDeleting(false)
+  }
+
   useEffect(() => {
     setCheckinsPage(1)
   }, [targetPlayerId])
@@ -284,10 +319,10 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
           Array.from({ length: 4 }).map((_, index) => <StatCardSkeleton key={`wellness-stat-skeleton-${index}`} />)
         ) : (
           <>
-            <WellnessMetric icon={Activity} label="Wellness Logs" value={logs.length} detail={`${summary.latestByPlayer.length}/${players.length} players logged`} />
-            <WellnessMetric icon={Zap} label="Average RPE" value={formatAverage(summary.avgRpe)} detail="Player-reported effort" tone="load" />
-            <WellnessMetric icon={Moon} label="Average Sleep" value={formatAverage(summary.avgSleep)} detail="Hours from player check-ins" tone="sleep" />
-            <WellnessMetric icon={AlertTriangle} label="Risk Flags" value={summary.highRisk + summary.watchRisk} detail={`${summary.flaggedInjuries} injury report${summary.flaggedInjuries === 1 ? '' : 's'}`} tone={summary.highRisk ? 'danger' : 'warning'} />
+            <WellnessMetric icon={Activity} label="Wellness Logs" value={logs.length} detail={`${summary.latestByPlayer.length}/${players.length} players logged`} explanation="Count of loaded check-in records. Players logged counts rostered players with at least one check-in, divided by rostered players." />
+            <WellnessMetric icon={Zap} label="Average RPE" value={formatAverage(summary.avgRpe)} detail="Player-reported effort" tone="load" explanation="Sum of positive RPE values across loaded check-ins ÷ number of positive RPE entries, rounded to one decimal. Missing and zero values are excluded." />
+            <WellnessMetric icon={Moon} label="Average Sleep" value={formatAverage(summary.avgSleep)} detail="Hours from player check-ins" tone="sleep" explanation="Sum of positive sleep-hour values across loaded check-ins ÷ number of positive sleep entries, rounded to one decimal. Missing and zero values are excluded." />
+            <WellnessMetric icon={AlertTriangle} label="Risk Flags" value={summary.highRisk + summary.watchRisk} detail={`${summary.flaggedInjuries} injury report${summary.flaggedInjuries === 1 ? '' : 's'}`} tone={summary.highRisk ? 'danger' : 'warning'} explanation={`High (${summary.highRisk}) + Watch (${summary.watchRisk}) classifications from each player's latest loaded check-in. Injury reports count unrecovered injury records separately. These are application rules, not a diagnosis.`} />
           </>
         )}
       </div>
@@ -323,13 +358,13 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
           <table className="admin-native-table">
             <thead>
               <tr>
-                <th>Date</th>
-                <th>Player</th>
-                <th>Fatigue</th>
-                <th>RPE</th>
-                <th>Sleep</th>
-                <th>Risk</th>
-                <th>Injury</th>
+                <th>Date <ValueHelp label="Check-in date">The check-in date, or record creation date when no check-in date is available.</ValueHelp></th>
+                <th>Player <ValueHelp label="Player">The player who submitted this wellness check-in.</ValueHelp></th>
+                <th>Fatigue <ValueHelp label="Fatigue">The player's recorded fatigue score. The displayed color changes at scores of 6 and 8.</ValueHelp></th>
+                <th>RPE <ValueHelp label="RPE">The player's reported exertion score. The displayed color changes at scores of 7 and 9.</ValueHelp></th>
+                <th>Sleep <ValueHelp label="Sleep">Hours of sleep recorded in this check-in. A dash represents no displayed value.</ValueHelp></th>
+                <th>Risk <ValueHelp label="Risk flag">App rules: High if injury is present, fatigue ≥ 8, RPE ≥ 9, or sleep &lt; 5 hours; otherwise Watch if fatigue ≥ 6, RPE ≥ 7, or sleep &lt; 6.5; otherwise Ready. Missing sleep is currently treated as zero. This is not a diagnosis.</ValueHelp></th>
+                <th>Injury <ValueHelp label="Injury">The injury body part and severity linked to the check-in, if present.</ValueHelp></th>
               </tr>
             </thead>
             <tbody>
@@ -390,24 +425,27 @@ const AdminWellness = ({ currentPath = '#trainer/wellness' }) => {
             <h2>Injury Reports</h2>
             <p className="admin-muted">Recent player-submitted injury reports from the app.</p>
           </div>
+          {isTrainerView && selectedInjuries.length > 0 && <AdminButton type="button" disabled={deleting} onClick={deleteSelectedInjuries}><Trash2 size={16} /> {deleting ? 'Deleting...' : `Delete selected (${selectedInjuries.length})`}</AdminButton>}
         </div>
 
         <div className="admin-table admin-injury-report-table">
           <table className="admin-native-table">
             <thead>
               <tr>
-                <th>Date</th>
-                <th>Player</th>
-                <th>Status</th>
-                <th>Body Part</th>
-                <th>Severity</th>
+                {isTrainerView && <th><input ref={selectAllRef} type="checkbox" aria-label="Select all loaded injury reports" checked={allInjuriesSelected} disabled={loading || deleting || !injuries.length} onChange={(event) => setSelectedInjuries(event.target.checked ? injuries.map((injury) => String(injury.id)) : [])} /></th>}
+                <th>Date <ValueHelp label="Injury date">The date the injury occurred, or the record creation date if not supplied.</ValueHelp></th>
+                <th>Player <ValueHelp label="Player">The player associated with the injury record.</ValueHelp></th>
+                <th>Status <ValueHelp label="Injury status">Whether the injury record has a recovery date.</ValueHelp></th>
+                <th>Body Part <ValueHelp label="Body part">The body part saved on the injury record.</ValueHelp></th>
+                <th>Severity <ValueHelp label="Severity">The severity saved on the injury record.</ValueHelp></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <TableSkeletonRows rows={4} columns={5} />
+                <TableSkeletonRows rows={4} columns={isTrainerView ? 6 : 5} />
               ) : visibleInjuries.map((injury) => (
                 <tr key={injury.id}>
+                  {isTrainerView && <td><input type="checkbox" aria-label={`Select injury report for ${getName(players, injury.player_id)} on ${formatDate(injury.occurred_at || injury.created_at)}`} checked={selectedInjuries.includes(String(injury.id))} disabled={deleting} onChange={(event) => setSelectedInjuries((current) => event.target.checked ? [...current, String(injury.id)] : current.filter((id) => id !== String(injury.id)))} /></td>}
                   <td>{formatDate(injury.occurred_at || injury.created_at)}</td>
                   <td>
                     <strong>{getName(players, injury.player_id)}</strong>
